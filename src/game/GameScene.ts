@@ -173,6 +173,8 @@ export class GameScene extends Phaser.Scene {
   private shardEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
   private confettiEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
   private bgmSound?: Phaser.Sound.BaseSound;
+  private bgmRateCurrent = 1.0;
+  private bgmDuckCurrent = 1.0;
   private activeVoice?: Phaser.Sound.BaseSound;
   private lastSfxTime: Record<string, number> = {};
   private lastAutoVoiceTime = -9999;
@@ -1111,8 +1113,8 @@ export class GameScene extends Phaser.Scene {
       ease: 'Back.easeOut',
     });
 
-    // Crisp quiet printer SFX (0.20 default)
-    this.playSfx('printer', 0.2, Phaser.Math.FloatBetween(0.95, 1.08));
+    // Soft paper-move printer SFX (0.24 balanced volume)
+    this.playSfx('printer', 0.24, Phaser.Math.FloatBetween(0.96, 1.06));
 
     const nozzleX = this.printer.x + this.printer.displayWidth * 0.46;
     const nozzleY = this.printer.y - this.printer.displayHeight * 0.46;
@@ -1574,11 +1576,11 @@ export class GameScene extends Phaser.Scene {
           this.playSfx('ice_break', 0.78, 0.96);
           this.spawnIceBreakBurst(pos.x, pos.y);
         } else if (prev === 'chain') {
-          this.playSfx('hit', 0.65, 1.3);
+          this.playSfx('unlock', 0.72, 0.96);
           this.sparkEmitter.setParticleTint(0xfbbf24);
           this.sparkEmitter.explode(10, pos.x, pos.y);
         } else {
-          this.playSfx('pop', 0.55, 1.35);
+          this.playSfx('unlock', 0.72, 1.06);
           this.sparkEmitter.setParticleTint(0xf87171);
           this.sparkEmitter.explode(8, pos.x, pos.y);
         }
@@ -2088,9 +2090,9 @@ export class GameScene extends Phaser.Scene {
     const isFever = this.combo >= 5;
     const isHeavy = group.length >= 6;
 
-    // Progressive pitch-shifted Kenney pop
-    const rate = 1.0 + Math.min(this.combo, 8) * 0.08;
-    this.playSfx('pop', 0.72, rate);
+    // 10-step xylophone combo scale (pop_1..pop_10 MAX chord at natural 1.0 pitch)
+    const popStep = Math.min(Math.max(this.combo, 1), 10);
+    this.playSfx(`pop_${popStep}`, 0.76, 1.0);
 
     // Damage orthogonally adjacent locks BEFORE removing cells
     this.damageAdjacentLocks(group);
@@ -2119,6 +2121,7 @@ export class GameScene extends Phaser.Scene {
     cy /= group.length;
 
     if (spawnSpecial !== 'none') {
+      this.playSfx('powerup', 0.78, 1.0);
       const specialTile = this.createTile(tapR, tapC, color, spawnSpecial);
       specialTile.container.setScale(0.25);
       this.grid[tapR][tapC] = specialTile;
@@ -2999,7 +3002,8 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  update(time: number, _delta: number): void {
+  update(time: number, delta: number): void {
+    this.updateBgmDynamics(delta);
     this.vortex.angle += this.isEffectivelyPaused() ? 0 : 1.9;
     this.vortexGlow.setAlpha(0.62 + Math.sin(time * 0.006) * 0.18);
 
@@ -3246,9 +3250,59 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private computeTargetBgmRate(): number {
+    if (!this.isStarted || this.isEnded || this.onHome || this.isEffectivelyPaused()) {
+      return 1.0;
+    }
+    let target = 1.0;
+    if (this.dangerLevel > 0.65) {
+      const t = Phaser.Math.Clamp((this.dangerLevel - 0.65) / 0.35, 0, 1);
+      target = Math.max(target, 1.08 + t * 0.04);
+    }
+    if (this.stageCfg.isBoss && this.stageCfg.target > 0) {
+      const hpRatio = Math.max(0, (this.stageCfg.target - this.cleared) / this.stageCfg.target);
+      if (hpRatio <= 0.5) {
+        const rageT = Phaser.Math.Clamp((0.5 - hpRatio) / 0.5, 0, 1);
+        target = Math.max(target, 1.08 + rageT * 0.04);
+      }
+    }
+    return target;
+  }
+
+  private updateBgmDynamics(delta: number): void {
+    const dt = Math.min(Math.max(delta, 0), 100) / 1000;
+    if (dt <= 0) return;
+
+    const targetRate = this.computeTargetBgmRate();
+    const rateStep = Math.min(1, dt * 3.5);
+    this.bgmRateCurrent = Phaser.Math.Linear(this.bgmRateCurrent, targetRate, rateStep);
+    if (Math.abs(this.bgmRateCurrent - targetRate) < 0.001) {
+      this.bgmRateCurrent = targetRate;
+    }
+
+    const voicePlaying = Boolean(this.activeVoice && this.activeVoice.isPlaying);
+    const targetDuck = voicePlaying ? 0.35 : 1.0;
+    const duckSpeed = voicePlaying ? 10 : 4;
+    const duckStep = Math.min(1, dt * duckSpeed);
+    this.bgmDuckCurrent = Phaser.Math.Linear(this.bgmDuckCurrent, targetDuck, duckStep);
+    if (Math.abs(this.bgmDuckCurrent - targetDuck) < 0.002) {
+      this.bgmDuckCurrent = targetDuck;
+    }
+
+    if (this.bgmSound && this.bgmSound.isPlaying) {
+      const webBgm = this.bgmSound as Phaser.Sound.WebAudioSound;
+      if (typeof webBgm.setRate === 'function') {
+        webBgm.setRate(this.bgmRateCurrent);
+      }
+      const baseVol = this.settings.bgmEnabled ? 0.3 * this.settings.bgmVolume : 0;
+      const effVol = (this.isEffectivelyPaused() ? baseVol * 0.25 : baseVol) * this.bgmDuckCurrent;
+      webBgm.setVolume(effVol);
+    }
+  }
+
   private syncBgmVolume(): void {
     const baseVol = this.settings.bgmEnabled ? 0.3 * this.settings.bgmVolume : 0;
-    const effVol = this.isEffectivelyPaused() ? baseVol * 0.25 : baseVol;
+    const effVol = (this.isEffectivelyPaused() ? baseVol * 0.25 : baseVol) * this.bgmDuckCurrent;
     if (this.bgmSound) {
       if (!this.settings.bgmEnabled || this.settings.bgmVolume <= 0) {
         if (this.bgmSound.isPlaying) this.bgmSound.pause();
@@ -3256,7 +3310,11 @@ export class GameScene extends Phaser.Scene {
         if (!this.bgmSound.isPlaying && this.isStarted && !this.isEnded && !this.onHome) {
           this.bgmSound.resume();
         }
-        (this.bgmSound as Phaser.Sound.WebAudioSound).setVolume(effVol);
+        const webBgm = this.bgmSound as Phaser.Sound.WebAudioSound;
+        webBgm.setVolume(effVol);
+        if (typeof webBgm.setRate === 'function') {
+          webBgm.setRate(this.bgmRateCurrent);
+        }
       }
     } else if (
       this.settings.bgmEnabled &&
@@ -3277,8 +3335,10 @@ export class GameScene extends Phaser.Scene {
     }
     try {
       if (this.cache.audio.exists('bgm')) {
-        const vol = 0.3 * this.settings.bgmVolume;
-        this.bgmSound = this.sound.add('bgm', { loop: true, volume: vol });
+        this.bgmRateCurrent = 1.0;
+        this.bgmDuckCurrent = this.activeVoice?.isPlaying ? 0.35 : 1.0;
+        const vol = 0.3 * this.settings.bgmVolume * this.bgmDuckCurrent;
+        this.bgmSound = this.sound.add('bgm', { loop: true, volume: vol, rate: this.bgmRateCurrent });
         this.bgmSound.play();
       }
     } catch {
@@ -3451,16 +3511,31 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  public playUiSfx(kind: 'ui_click' | 'ui_confirm' | 'ui_pause' | 'ui_unpause'): void {
+    if (!this.sound) return;
+    this.unlockAudioContext();
+    const vol = kind === 'ui_confirm' ? 0.74 : kind === 'ui_click' ? 0.64 : 0.68;
+    this.playSfx(kind, vol, 1.0);
+  }
+
   private playSfx(key: string, volume = 0.7, rate = 1.0): void {
     if (this.muted || !this.settings.sfxEnabled || this.settings.sfxVolume <= 0) return;
-    if (key === 'hit' || key === 'whoosh' || key === 'printer' || key === 'tick') {
+    if (!this.cache?.audio || !this.sound) return;
+    const throttleKey = key.startsWith('pop_') ? 'pop' : key;
+    if (
+      throttleKey === 'pop' ||
+      throttleKey === 'hit' ||
+      throttleKey === 'whoosh' ||
+      throttleKey === 'printer' ||
+      throttleKey === 'tick'
+    ) {
       const now = this.time.now;
-      if (now - (this.lastSfxTime[key] ?? -999) < 45) return;
-      this.lastSfxTime[key] = now;
+      if (now - (this.lastSfxTime[throttleKey] ?? -999) < 45) return;
+      this.lastSfxTime[throttleKey] = now;
     }
     try {
       if (this.cache.audio.exists(key)) {
-        this.sound.play(key, { volume: volume * this.settings.sfxVolume, rate });
+        this.sound.play(key, { volume: Math.min(1, volume * this.settings.sfxVolume), rate });
       }
     } catch {
       // Ignore autoplay lock before gesture
@@ -3540,6 +3615,13 @@ export class GameScene extends Phaser.Scene {
             'voice_pm_line',
             'voice_hr_line',
           ].every((k) => this.cache.audio.exists(k)),
+          audioAllLoaded: Object.keys(AUDIO_ASSETS).every((k) => this.cache.audio.exists(k)),
+          audioTotalCount: Object.keys(AUDIO_ASSETS).length,
+          combo: this.combo,
+          dangerLevel: Number(this.dangerLevel.toFixed(3)),
+          bgmRate: Number(this.bgmRateCurrent.toFixed(3)),
+          bgmDuck: Number(this.bgmDuckCurrent.toFixed(3)),
+          bgmPlaying: Boolean(this.bgmSound?.isPlaying),
           charPositions: {
             boss: { x: Math.round(this.boss.x), y: Math.round(this.boss.y - this.boss.displayHeight * 0.5) },
             printer: { x: Math.round(this.printer.x), y: Math.round(this.printer.y - this.printer.displayHeight * 0.5) },

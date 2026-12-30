@@ -133,6 +133,7 @@ function syncHomeUi(): void {
       <div class="stage-item-stars">${starHtml}</div>
     `;
     btn.addEventListener('click', () => {
+      gameScene.playUiSfx('ui_confirm');
       modalStages.classList.add('hidden');
       startStage(st.id);
     });
@@ -424,12 +425,14 @@ function commitSettings(): void {
 }
 
 function openSettings(): void {
+  gameScene.playUiSfx('ui_pause');
   syncSettingsUi();
   modalSettings.classList.remove('hidden');
   gameScene.setSettingsOpen(true);
 }
 
 function closeSettings(): void {
+  gameScene.playUiSfx('ui_unpause');
   modalSettings.classList.add('hidden');
   gameScene.setSettingsOpen(false);
 }
@@ -449,6 +452,7 @@ modalSettings.addEventListener('pointerup', (e) => {
 toggleBgm.addEventListener('click', () => {
   saveData.settings.bgmEnabled = !saveData.settings.bgmEnabled;
   commitSettings();
+  gameScene.playUiSfx('ui_click');
 });
 sliderBgm.addEventListener('input', () => {
   saveData.settings.bgmVolume = Number(sliderBgm.value) / 100;
@@ -457,6 +461,7 @@ sliderBgm.addEventListener('input', () => {
 toggleSfx.addEventListener('click', () => {
   saveData.settings.sfxEnabled = !saveData.settings.sfxEnabled;
   commitSettings();
+  gameScene.playUiSfx('ui_click');
 });
 sliderSfx.addEventListener('input', () => {
   saveData.settings.sfxVolume = Number(sliderSfx.value) / 100;
@@ -465,14 +470,17 @@ sliderSfx.addEventListener('input', () => {
 toggleVoice.addEventListener('click', () => {
   saveData.settings.voiceEnabled = !saveData.settings.voiceEnabled;
   commitSettings();
+  gameScene.playUiSfx('ui_click');
 });
 toggleHaptics.addEventListener('click', () => {
   saveData.settings.hapticsEnabled = !saveData.settings.hapticsEnabled;
   commitSettings();
+  gameScene.playUiSfx('ui_click');
 });
 toggleShake.addEventListener('click', () => {
   saveData.settings.screenShakeEnabled = !saveData.settings.screenShakeEnabled;
   commitSettings();
+  gameScene.playUiSfx('ui_click');
 });
 btnSettings.addEventListener('click', openSettings);
 btnHomeSettings.addEventListener('click', openSettings);
@@ -531,9 +539,11 @@ document.addEventListener('webkitfullscreenchange', () => {
 });
 
 btnFullscreen.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_click');
   void handleToggleFullscreen();
 });
 btnHomeFullscreen.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_click');
   void handleToggleFullscreen();
 });
 syncSettingsUi();
@@ -556,42 +566,85 @@ function handleToggleMute(): void {
   saveData.muted = muted;
   writeSave(saveData);
   syncHomeUi();
+  if (!muted) {
+    gameScene.playUiSfx('ui_click');
+  }
 }
 
-btnHomePlay.addEventListener('click', () => startStage(saveData.currentStage));
+btnHomePlay.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_confirm');
+  startStage(saveData.currentStage);
+});
 btnOpenStages.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_click');
   syncHomeUi();
   modalStages.classList.remove('hidden');
 });
-btnCloseStages.addEventListener('click', () => modalStages.classList.add('hidden'));
-btnStartEndless.addEventListener('click', () => startStage(0));
+btnCloseStages.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_unpause');
+  modalStages.classList.add('hidden');
+});
+btnStartEndless.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_confirm');
+  startStage(0);
+});
 btnHomeMute.addEventListener('click', handleToggleMute);
 
-btnPause.addEventListener('click', () => gameScene.togglePause());
-btnResume.addEventListener('click', () => gameScene.togglePause());
+btnPause.addEventListener('click', () => {
+  const paused = gameScene.togglePause();
+  gameScene.playUiSfx(paused ? 'ui_pause' : 'ui_unpause');
+});
+btnResume.addEventListener('click', () => {
+  const paused = gameScene.togglePause();
+  gameScene.playUiSfx(paused ? 'ui_pause' : 'ui_unpause');
+});
 btnRestartPause.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_confirm');
   hideAllModals();
   gameScene.restartGame();
 });
-btnHomePause.addEventListener('click', goHome);
+btnHomePause.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_click');
+  goHome();
+});
 
 btnMute.addEventListener('click', handleToggleMute);
-btnBomb.addEventListener('click', () => gameScene.toggleBombMode());
-btnCancelBomb.addEventListener('click', () => gameScene.cancelBombMode());
-btnShuffle.addEventListener('click', () => gameScene.useShuffleProp());
-btnFreeze.addEventListener('click', () => gameScene.useFreezeProp());
+btnBomb.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_click');
+  gameScene.toggleBombMode();
+});
+btnCancelBomb.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_click');
+  gameScene.cancelBombMode();
+});
+btnShuffle.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_click');
+  gameScene.useShuffleProp();
+});
+btnFreeze.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_click');
+  gameScene.useFreezeProp();
+});
 
 btnWinPrimary.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_confirm');
   if (lastWinStageId >= 5) {
     startStage(0); // Endless!
   } else {
     startStage(lastWinStageId + 1);
   }
 });
-btnWinHome.addEventListener('click', goHome);
+btnWinHome.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_click');
+  goHome();
+});
 
 btnReplayLose.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_confirm');
   hideAllModals();
   gameScene.restartGame();
 });
-btnLoseHome.addEventListener('click', goHome);
+btnLoseHome.addEventListener('click', () => {
+  gameScene.playUiSfx('ui_click');
+  goHome();
+});

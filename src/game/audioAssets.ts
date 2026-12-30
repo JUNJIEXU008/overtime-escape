@@ -1,6 +1,21 @@
-// Kenney CC0 crisp short WAV SFX + soft looping BGM + 12 Edge Neural TTS character voices
+// Local high-quality WAV SFX (10-step xylophone combo + UI/gameplay feedback) + looping BGM + 12 Edge Neural TTS voices
 export const AUDIO_ASSETS: Record<string, string> = {
-  pop: 'assets/audio/pop.wav',
+  pop_1: 'assets/audio/pop_1.wav',
+  pop_2: 'assets/audio/pop_2.wav',
+  pop_3: 'assets/audio/pop_3.wav',
+  pop_4: 'assets/audio/pop_4.wav',
+  pop_5: 'assets/audio/pop_5.wav',
+  pop_6: 'assets/audio/pop_6.wav',
+  pop_7: 'assets/audio/pop_7.wav',
+  pop_8: 'assets/audio/pop_8.wav',
+  pop_9: 'assets/audio/pop_9.wav',
+  pop_10: 'assets/audio/pop_10.wav',
+  powerup: 'assets/audio/powerup.wav',
+  unlock: 'assets/audio/unlock.wav',
+  ui_click: 'assets/audio/ui_click.wav',
+  ui_confirm: 'assets/audio/ui_confirm.wav',
+  ui_pause: 'assets/audio/ui_pause.wav',
+  ui_unpause: 'assets/audio/ui_unpause.wav',
   blast: 'assets/audio/blast.wav',
   whoosh: 'assets/audio/whoosh.wav',
   printer: 'assets/audio/printer.wav',
