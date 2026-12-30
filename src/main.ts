@@ -177,9 +177,17 @@ function renderHud(state: HudState): void {
   stageTitleEl.textContent = state.stageTitle;
 
   if (state.mode === 'endless') {
+    progressFill.classList.remove('boss-hp');
     progressFill.style.width = '100%';
     progressLabel.textContent = `无尽摸鱼 · 已驳回 ${state.cleared} 份`;
+  } else if (state.isBoss) {
+    const hpLeft = Math.max(0, state.target - state.cleared);
+    const pct = Math.max(0, Math.min(100, (hpLeft / Math.max(1, state.target)) * 100));
+    progressFill.classList.add('boss-hp');
+    progressFill.style.width = `${pct.toFixed(1)}%`;
+    progressLabel.textContent = `甲方爸爸 HP: ${hpLeft}/${state.target}`;
   } else {
+    progressFill.classList.remove('boss-hp');
     const pct = Math.min(100, (state.cleared / Math.max(1, state.target)) * 100);
     progressFill.style.width = `${pct.toFixed(1)}%`;
     progressLabel.textContent = `消除${state.target}份需求: ${state.cleared}/${state.target}`;

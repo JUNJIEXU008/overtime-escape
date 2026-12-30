@@ -1,7 +1,8 @@
 import type { GameMode } from './stages';
 
-export type TileColor = 'coffee' | 'fish' | 'leave';
+export type TileColor = 'coffee' | 'fish' | 'leave' | 'redbull';
 export type SpecialType = 'none' | 'laser' | 'bomb' | 'resign';
+export type LockType = 'none' | 'unread' | 'ice' | 'chain';
 
 export interface HudState {
   stageId: number;

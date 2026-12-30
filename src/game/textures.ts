@@ -107,6 +107,7 @@ export function createProceduralParticleTextures(scene: Phaser.Scene): void {
     { key: 'tile_bg_coffee', lip: '#d8bc93', top: '#fffaf2', bottom: '#f8e6ca', rim: 'rgba(255,255,255,0.92)' },
     { key: 'tile_bg_fish', lip: '#a9cde9', top: '#f4faff', bottom: '#ddf0ff', rim: 'rgba(255,255,255,0.92)' },
     { key: 'tile_bg_leave', lip: '#a5d7b7', top: '#f3fdf6', bottom: '#dbf6e4', rim: 'rgba(255,255,255,0.92)' },
+    { key: 'tile_bg_redbull', lip: '#dfa97d', top: '#fff8ef', bottom: '#fde3c0', rim: 'rgba(255,255,255,0.92)' },
   ];
   for (const cfg of tintedTiles) {
     if (!scene.textures.exists(cfg.key)) {
@@ -132,6 +133,68 @@ export function createProceduralParticleTextures(scene: Phaser.Scene): void {
         ctx.stroke();
         tex.refresh();
       }
+    }
+  }
+
+  // 7b. Clean glowing frames for 2K hand-drawn special sprites (laser / bomb / resign)
+  const specialFrames: Array<{ key: string; lip: string; c0: string; c1: string; rim: string }> = [
+    { key: 'tile_frame_laser', lip: '#075985', c0: '#38bdf8', c1: '#2563eb', rim: '#bae6fd' },
+    { key: 'tile_frame_bomb', lip: '#881337', c0: '#fb923c', c1: '#dc2626', rim: '#fde047' },
+    { key: 'tile_frame_resign', lip: '#4c1d95', c0: '#c084fc', c1: '#6d28d9', rim: '#fde68a' },
+  ];
+  for (const sf of specialFrames) {
+    if (!scene.textures.exists(sf.key)) {
+      const tex = scene.textures.createCanvas(sf.key, 192, 192);
+      if (tex) {
+        const ctx = tex.getContext();
+        ctx.scale(1.5, 1.5);
+        const r = 26;
+        ctx.fillStyle = sf.lip;
+        roundRectPath(ctx, 4, 9, 120, 115, r);
+        ctx.fill();
+        const grad = ctx.createLinearGradient(4, 4, 124, 116);
+        grad.addColorStop(0, sf.c0);
+        grad.addColorStop(1, sf.c1);
+        ctx.fillStyle = grad;
+        roundRectPath(ctx, 4, 4, 120, 112, r);
+        ctx.fill();
+        ctx.strokeStyle = sf.rim;
+        ctx.lineWidth = 4;
+        roundRectPath(ctx, 6.5, 6.5, 115, 107, r - 2.5);
+        ctx.stroke();
+        tex.refresh();
+      }
+    }
+  }
+
+  // 7c. Stage 2 Unread Red Dot Lock overlay (192x192)
+  if (!scene.textures.exists('overlay_unread_lock')) {
+    const tex = scene.textures.createCanvas('overlay_unread_lock', 192, 192);
+    if (tex) {
+      const ctx = tex.getContext();
+      ctx.scale(1.5, 1.5);
+      // Soft crimson translucent lock tint over tile
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.24)';
+      roundRectPath(ctx, 6, 6, 116, 110, 24);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.92)';
+      ctx.lineWidth = 4;
+      roundRectPath(ctx, 8, 8, 112, 106, 22);
+      ctx.stroke();
+      // Top-right red unread notification pill "99+"
+      ctx.fillStyle = '#ef4444';
+      roundRectPath(ctx, 62, 8, 56, 36, 18);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      roundRectPath(ctx, 62, 8, 56, 36, 18);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('99+', 90, 27);
+      tex.refresh();
     }
   }
 

@@ -1,4 +1,6 @@
 export type GameMode = 'stage' | 'endless';
+export type StageAtmosphere = 'warm' | 'ding' | 'bsod' | 'deadline' | 'boss';
+export type BossSpriteKey = 'boss' | 'boss_pm' | 'boss_hr' | 'boss_client';
 
 export interface StageConfig {
   id: number; // 1..5, or 0 for endless
@@ -6,22 +8,29 @@ export interface StageConfig {
   name: string;
   shortTitle: string;
   subtitle: string;
-  target: number; // 0 = endless (no cap)
+  target: number; // 0 = endless; for Stage 5 BOSS this is BOSS max HP (240)
+  colorCount: 3 | 4;
+  atmosphere: StageAtmosphere;
   spawnStartMs: number;
   spawnMinMs: number;
   prefillCount: number;
   maxDemands: number;
   pushForce: number;
   restitution: number;
-  ping99Weight: number; // probability of obs_99plus
-  rushIntervalMs: number; // >0 for Stage 3 periodic double-speed rush
+  obsPool: string[];
+  rushIntervalMs: number;
   rushDurationMs: number;
-  heavyFolderEvery: number; // >0 for Stage 4 (every Nth spawn drops 1.35x 2-HP folder)
-  megaCrateEvery: number; // >0 for Stage 5 BOSS (every Nth spawn drops mega crate)
+  unreadLockCount: number; // Stage 2 initial unread dot locks
+  iceLockCount: number; // Stage 3 initial 2-HP BSOD ice locks
+  pancakeEvery: number; // Stage 4 heavy pancake every N spawns
+  deadlineBombEvery: number; // Stage 4 & Endless 5s countdown bomb every N spawns
+  megaCrateEvery: number; // Stage 5 BOSS mega crate every N spawns
+  chainSkillIntervalMs: number; // Stage 5 BOSS active skill 1 (board chains)
+  hammerSkillIntervalMs: number; // Stage 5 BOSS active skill 2 (red line + hammer slam)
   isBoss: boolean;
-  bossSprite: 'boss' | 'boss_client';
+  bossSprite: BossSpriteKey;
   bossQuotes: string[];
-  starThresholdsSec: [number, number]; // [3-star max sec, 2-star max sec]
+  starThresholdsSec: [number, number];
 }
 
 const DEFAULT_BOSS_QUOTES = [
@@ -30,6 +39,20 @@ const DEFAULT_BOSS_QUOTES = [
   '这需求很简单！',
   '明天一早要！',
   '顺便做个PPT！',
+];
+
+const PM_QUOTES = [
+  '对齐一下颗粒度！',
+  '系统蓝屏重启下就行！',
+  '拉个五分钟小会！',
+  '这个排期不能动！',
+];
+
+const HR_QUOTES = [
+  '年底给你画个大饼！',
+  '死线前必须交付！',
+  '年轻人多锻炼锻炼！',
+  '公司不会亏待你的！',
 ];
 
 const CLIENT_BOSS_QUOTES = [
@@ -46,19 +69,26 @@ export const STAGES: StageConfig[] = [
     mode: 'stage',
     name: '需求轰炸',
     shortTitle: '第1关 · 需求轰炸',
-    subtitle: '常规需求密集来袭，热身反击！',
+    subtitle: '3色热身爽消，驳回日常需求！',
     target: 120,
-    spawnStartMs: 800,
+    colorCount: 3,
+    atmosphere: 'warm',
+    spawnStartMs: 820,
     spawnMinMs: 620,
-    prefillCount: 30,
+    prefillCount: 28,
     maxDemands: 65,
     pushForce: 0.00014,
     restitution: 0.28,
-    ping99Weight: 0.34,
+    obsPool: ['obs_urgent', 'obs_ppt', 'obs_99plus'],
     rushIntervalMs: 0,
     rushDurationMs: 0,
-    heavyFolderEvery: 0,
+    unreadLockCount: 0,
+    iceLockCount: 0,
+    pancakeEvery: 0,
+    deadlineBombEvery: 0,
     megaCrateEvery: 0,
+    chainSkillIntervalMs: 0,
+    hammerSkillIntervalMs: 0,
     isBoss: false,
     bossSprite: 'boss',
     bossQuotes: DEFAULT_BOSS_QUOTES,
@@ -67,94 +97,122 @@ export const STAGES: StageConfig[] = [
   {
     id: 2,
     mode: 'stage',
-    name: '钉钉连环',
-    shortTitle: '第2关 · 钉钉连环',
-    subtitle: '高弹力 99+ 红点轰炸，推力升级！',
+    name: '钉钉轰炸',
+    shortTitle: '第2关 · 钉钉轰炸',
+    subtitle: '60秒语音条+高弹99+，消除相邻解未读锁！',
     target: 150,
-    spawnStartMs: 720,
+    colorCount: 3,
+    atmosphere: 'ding',
+    spawnStartMs: 740,
     spawnMinMs: 560,
-    prefillCount: 32,
+    prefillCount: 30,
     maxDemands: 65,
-    pushForce: 0.00017,
-    restitution: 0.56,
-    ping99Weight: 0.62,
+    pushForce: 0.000165,
+    restitution: 0.54,
+    obsPool: ['obs_99plus', 'obs_99plus', 'obs_voice60', 'obs_urgent'],
     rushIntervalMs: 0,
     rushDurationMs: 0,
-    heavyFolderEvery: 0,
+    unreadLockCount: 6,
+    iceLockCount: 0,
+    pancakeEvery: 0,
+    deadlineBombEvery: 0,
     megaCrateEvery: 0,
+    chainSkillIntervalMs: 0,
+    hammerSkillIntervalMs: 0,
     isBoss: false,
     bossSprite: 'boss',
-    bossQuotes: ['钉钉已读快回！', '群里@你了没看见？', '红点清一下！', '马上拉个小会！'],
-    starThresholdsSec: [70, 105],
+    bossQuotes: ['钉钉已读快回！', '60秒语音听一下！', '群里@你了没看见？', '红点清一下！'],
+    starThresholdsSec: [72, 110],
   },
   {
     id: 3,
     mode: 'stage',
-    name: '紧急开会',
-    shortTitle: '第3关 · 紧急开会',
-    subtitle: '每15秒触发3秒「催命连发」双倍吐出！',
+    name: '系统蓝屏',
+    shortTitle: '第3关 · 系统蓝屏',
+    subtitle: '产品经理登场！2血蓝屏冰冻+12秒催命连发',
     target: 180,
-    spawnStartMs: 660,
+    colorCount: 3,
+    atmosphere: 'bsod',
+    spawnStartMs: 680,
     spawnMinMs: 500,
-    prefillCount: 32,
+    prefillCount: 30,
     maxDemands: 65,
-    pushForce: 0.000175,
+    pushForce: 0.00017,
     restitution: 0.34,
-    ping99Weight: 0.4,
-    rushIntervalMs: 15000,
+    obsPool: ['obs_bsod_pc', 'obs_calendar', 'obs_urgent', 'obs_99plus'],
+    rushIntervalMs: 12000,
     rushDurationMs: 3000,
-    heavyFolderEvery: 0,
+    unreadLockCount: 0,
+    iceLockCount: 6,
+    pancakeEvery: 0,
+    deadlineBombEvery: 0,
     megaCrateEvery: 0,
+    chainSkillIntervalMs: 0,
+    hammerSkillIntervalMs: 0,
     isBoss: false,
-    bossSprite: 'boss',
-    bossQuotes: ['全员立刻进会议室！', '对齐一下颗粒度！', '这个会只开五分钟！', '复盘一下底层逻辑！'],
-    starThresholdsSec: [80, 120],
+    bossSprite: 'boss_pm',
+    bossQuotes: PM_QUOTES,
+    starThresholdsSec: [85, 125],
   },
   {
     id: 4,
     mode: 'stage',
-    name: '临时加急',
-    shortTitle: '第4关 · 临时加急',
-    subtitle: '掉落双血量「加急大文件」，需连击击碎！',
+    name: '死线炸弹',
+    shortTitle: '第4关 · 死线炸弹',
+    subtitle: 'HR画大饼+5秒死线炸弹+4色红牛棋盘！',
     target: 210,
-    spawnStartMs: 600,
-    spawnMinMs: 460,
-    prefillCount: 34,
+    colorCount: 4,
+    atmosphere: 'deadline',
+    spawnStartMs: 640,
+    spawnMinMs: 470,
+    prefillCount: 30,
     maxDemands: 65,
-    pushForce: 0.00018,
+    pushForce: 0.000175,
     restitution: 0.3,
-    ping99Weight: 0.34,
+    obsPool: ['obs_urgent', 'obs_ppt', 'obs_calendar', 'obs_99plus'],
     rushIntervalMs: 0,
     rushDurationMs: 0,
-    heavyFolderEvery: 4,
+    unreadLockCount: 0,
+    iceLockCount: 0,
+    pancakeEvery: 4,
+    deadlineBombEvery: 6,
     megaCrateEvery: 0,
+    chainSkillIntervalMs: 0,
+    hammerSkillIntervalMs: 0,
     isBoss: false,
-    bossSprite: 'boss',
-    bossQuotes: ['领导临时要的！', '最高优先级插队！', '下班前给我一版！', '这个很急先做！'],
-    starThresholdsSec: [90, 135],
+    bossSprite: 'boss_hr',
+    bossQuotes: HR_QUOTES,
+    starThresholdsSec: [95, 140],
   },
   {
     id: 5,
     mode: 'stage',
     name: '甲方爸爸',
     shortTitle: 'BOSS关 · 甲方爸爸',
-    subtitle: '终版改稿巨箱降临！需6连消或炸弹击碎',
+    subtitle: '独立血条+铁链锁盘+红线重锤+终版巨箱！',
     target: 240,
-    spawnStartMs: 560,
-    spawnMinMs: 420,
-    prefillCount: 32,
+    colorCount: 4,
+    atmosphere: 'boss',
+    spawnStartMs: 600,
+    spawnMinMs: 440,
+    prefillCount: 28,
     maxDemands: 65,
-    pushForce: 0.00019,
+    pushForce: 0.00018,
     restitution: 0.32,
-    ping99Weight: 0.35,
-    rushIntervalMs: 18000,
-    rushDurationMs: 3000,
-    heavyFolderEvery: 0,
+    obsPool: ['obs_urgent', 'obs_ppt', 'obs_99plus', 'obs_voice60'],
+    rushIntervalMs: 0,
+    rushDurationMs: 0,
+    unreadLockCount: 0,
+    iceLockCount: 0,
+    pancakeEvery: 0,
+    deadlineBombEvery: 0,
     megaCrateEvery: 5,
+    chainSkillIntervalMs: 9000,
+    hammerSkillIntervalMs: 11000,
     isBoss: true,
     bossSprite: 'boss_client',
     bossQuotes: CLIENT_BOSS_QUOTES,
-    starThresholdsSec: [105, 150],
+    starThresholdsSec: [110, 155],
   },
 ];
 
@@ -163,22 +221,29 @@ export const ENDLESS_STAGE: StageConfig = {
   mode: 'endless',
   name: '无尽摸鱼',
   shortTitle: '无尽摸鱼 · 挑战极限',
-  subtitle: '无目标上限，节奏随时间平滑提速！',
+  subtitle: '3色升4色，混入未读锁与死线炸弹！',
   target: 0,
+  colorCount: 3,
+  atmosphere: 'warm',
   spawnStartMs: 760,
-  spawnMinMs: 380,
-  prefillCount: 30,
+  spawnMinMs: 390,
+  prefillCount: 28,
   maxDemands: 65,
-  pushForce: 0.000165,
+  pushForce: 0.00016,
   restitution: 0.34,
-  ping99Weight: 0.38,
+  obsPool: ['obs_urgent', 'obs_ppt', 'obs_99plus', 'obs_voice60', 'obs_bsod_pc', 'obs_calendar'],
   rushIntervalMs: 22000,
   rushDurationMs: 3000,
-  heavyFolderEvery: 7,
+  unreadLockCount: 3,
+  iceLockCount: 0,
+  pancakeEvery: 8,
+  deadlineBombEvery: 9,
   megaCrateEvery: 0,
+  chainSkillIntervalMs: 0,
+  hammerSkillIntervalMs: 0,
   isBoss: false,
   bossSprite: 'boss',
-  bossQuotes: [...DEFAULT_BOSS_QUOTES, ...CLIENT_BOSS_QUOTES],
+  bossQuotes: [...DEFAULT_BOSS_QUOTES, ...PM_QUOTES, ...HR_QUOTES, ...CLIENT_BOSS_QUOTES],
   starThresholdsSec: [999, 999],
 };
 

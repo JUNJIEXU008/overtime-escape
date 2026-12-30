@@ -220,6 +220,11 @@ body {
   transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.progress-fill.boss-hp {
+  background: linear-gradient(90deg, #dc2626 0%, #f43f5e 52%, #fbbf24 100%);
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.72);
+}
+
 .progress-label {
   position: relative;
   width: 100%;
