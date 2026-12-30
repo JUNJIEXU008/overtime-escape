@@ -1,4 +1,4 @@
-// Kenney CC0 crisp short WAV SFX + soft looping BGM
+// Kenney CC0 crisp short WAV SFX + soft looping BGM + 12 Edge Neural TTS character voices
 export const AUDIO_ASSETS: Record<string, string> = {
   pop: 'assets/audio/pop.wav',
   blast: 'assets/audio/blast.wav',
@@ -14,4 +14,17 @@ export const AUDIO_ASSETS: Record<string, string> = {
   hammer: 'assets/audio/hammer.wav',
   tick: 'assets/audio/tick.wav',
   bgm: 'assets/audio/bgm.mp3',
+  // 12 Chinese neural TTS character voices
+  voice_worker_poke1: 'assets/voice/voice_worker_poke1.mp3',
+  voice_worker_poke2: 'assets/voice/voice_worker_poke2.mp3',
+  voice_worker_bigclear: 'assets/voice/voice_worker_bigclear.mp3',
+  voice_worker_danger: 'assets/voice/voice_worker_danger.mp3',
+  voice_worker_win: 'assets/voice/voice_worker_win.mp3',
+  voice_boss_start: 'assets/voice/voice_boss_start.mp3',
+  voice_boss_urgent: 'assets/voice/voice_boss_urgent.mp3',
+  voice_boss_poked: 'assets/voice/voice_boss_poked.mp3',
+  voice_client_hammer: 'assets/voice/voice_client_hammer.mp3',
+  voice_client_broken: 'assets/voice/voice_client_broken.mp3',
+  voice_pm_line: 'assets/voice/voice_pm_line.mp3',
+  voice_hr_line: 'assets/voice/voice_hr_line.mp3',
 };

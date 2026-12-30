@@ -173,7 +173,17 @@ export class GameScene extends Phaser.Scene {
   private shardEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
   private confettiEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
   private bgmSound?: Phaser.Sound.BaseSound;
+  private activeVoice?: Phaser.Sound.BaseSound;
   private lastSfxTime: Record<string, number> = {};
+  private lastAutoVoiceTime = -9999;
+  private lastManualVoiceTime = -9999;
+
+  // Interactive pokes & printer jam easter egg
+  private bossPokeTimestamps: number[] = [];
+  private printerJamUntil = 0;
+  private jamCooldownUntil = 0;
+  private workerCheerCooldownUntil = 0;
+  private interactionCounts = { boss: 0, worker: 0, printer: 0, jam: 0 };
 
   constructor() {
     super('GameScene');
@@ -212,6 +222,11 @@ export class GameScene extends Phaser.Scene {
   public applySettings(next: UserSettings): void {
     this.settings = { ...next };
     this.syncBgmVolume();
+    if (!this.settings.voiceEnabled && this.activeVoice) {
+      this.activeVoice.stop();
+      this.activeVoice.destroy();
+      this.activeVoice = undefined;
+    }
   }
 
   public setSettingsOpen(open: boolean): void {
@@ -356,6 +371,13 @@ export class GameScene extends Phaser.Scene {
     this.workerSlideTargetX = null;
     this.workerSlideEndTime = 0;
     this.lastSfxTime = {};
+    this.lastAutoVoiceTime = -9999;
+    this.lastManualVoiceTime = -9999;
+    this.bossPokeTimestamps = [];
+    this.printerJamUntil = 0;
+    this.jamCooldownUntil = 0;
+    this.workerCheerCooldownUntil = 0;
+    this.interactionCounts = { boss: 0, worker: 0, printer: 0, jam: 0 };
 
     this.sound.mute = this.muted;
 
@@ -368,6 +390,7 @@ export class GameScene extends Phaser.Scene {
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.stopBgm();
+      this.stopActiveVoice();
     });
 
     this.spawnTimer = this.time.addEvent({
@@ -388,6 +411,17 @@ export class GameScene extends Phaser.Scene {
             this.stageCfg.bossQuotes[0],
             this.stageCfg.isBoss
           );
+          const startVoice =
+            this.stageCfg.id === 2
+              ? 'voice_boss_urgent'
+              : this.stageCfg.id === 3
+                ? 'voice_pm_line'
+                : this.stageCfg.id === 4
+                  ? 'voice_hr_line'
+                  : this.stageCfg.id === 5
+                    ? 'voice_client_hammer'
+                    : 'voice_boss_start';
+          this.playVoice(startVoice, false);
         }
       });
     }
@@ -1028,7 +1062,7 @@ export class GameScene extends Phaser.Scene {
 
   private onSpawnTick(): void {
     if (!this.isStarted || this.isEffectivelyPaused() || this.isEnded || this.hitstopActive) return;
-    if (this.time.now < this.freezeEndTime) return;
+    if (this.time.now < this.freezeEndTime || this.time.now < this.printerJamUntil) return;
 
     this.spawnDemandFromPrinter();
 
@@ -1184,6 +1218,7 @@ export class GameScene extends Phaser.Scene {
     warnG.lineBetween(strikeX, this.stageTop, strikeX, this.floorY);
 
     this.playSfx('alarm', 0.45, 1.25);
+    this.playVoice('voice_client_hammer', false);
     const blinkTw = this.tweens.add({
       targets: [warnG, warnText],
       alpha: { from: 1, to: 0.22 },
@@ -1269,6 +1304,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.spawnComicPopup(this.boss.x + 12, this.boss.y - this.boss.displayHeight - 6, '甲方破防！', '#fde047');
+    this.playVoice('voice_client_broken', false);
 
     // Orbiting golden dizzy stars above boss head
     for (let i = 0; i < 3; i++) {
@@ -1627,10 +1663,245 @@ export class GameScene extends Phaser.Scene {
       if (!this.isStarted || this.isEffectivelyPaused() || this.isEnded || this.onHome) return;
       this.unlockAudioContext();
 
+      // Upper-stage interactive character pokes (zero conflict with lower 9x9 board!)
+      if (pointer.worldY < this.stageBottom) {
+        if (this.tryHandleUpperStagePoke(pointer.worldX, pointer.worldY)) {
+          return;
+        }
+      }
+
       const col = Math.floor((pointer.worldX - this.boardX) / this.cellSize);
       const row = Math.floor((pointer.worldY - this.boardY) / this.cellSize);
       if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return;
       this.handleCellTap(row, col);
+    });
+  }
+
+  private tryHandleUpperStagePoke(wx: number, wy: number): boolean {
+    const bW = this.boss.displayWidth * 0.55 + 14;
+    const bH = this.boss.displayHeight + 14;
+    if (Math.abs(wx - this.boss.x) <= bW && wy >= this.boss.y - bH && wy <= this.boss.y + 12) {
+      this.handleBossPoke();
+      return true;
+    }
+
+    const pW = this.printer.displayWidth * 0.55 + 12;
+    const pH = this.printer.displayHeight + 12;
+    if (Math.abs(wx - this.printer.x) <= pW && wy >= this.printer.y - pH && wy <= this.printer.y + 12) {
+      this.handlePrinterPoke();
+      return true;
+    }
+
+    const wW = this.workerSprite.displayWidth * 0.55 + 16;
+    const wH = this.workerSprite.displayHeight * 0.55 + 16;
+    if (
+      Math.abs(wx - this.workerSprite.x) <= wW &&
+      Math.abs(wy - this.workerSprite.y) <= wH
+    ) {
+      this.handleWorkerPoke();
+      return true;
+    }
+
+    return false;
+  }
+
+  public handleBossPoke(): void {
+    const now = this.time.now;
+    this.interactionCounts.boss++;
+    this.playSfx('hit', 0.65, Phaser.Math.FloatBetween(0.95, 1.15));
+    this.vibrate(10);
+
+    this.boss.setTintFill(0xffffff);
+    this.time.delayedCall(75, () => {
+      if (this.boss.active) this.boss.clearTint();
+    });
+    this.tweens.killTweensOf(this.boss);
+    this.boss.setScale(this.bossBaseScale * 0.9, this.bossBaseScale * 1.12);
+    this.boss.setAngle(-16);
+    this.tweens.add({
+      targets: this.boss,
+      scaleX: this.bossBaseScale,
+      scaleY: this.bossBaseScale,
+      angle: 0,
+      duration: 240,
+      ease: 'Back.easeOut',
+    });
+
+    this.starEmitter.setParticleTint(0xfef08a);
+    this.starEmitter.explode(8, this.boss.x, this.boss.y - this.boss.displayHeight * 0.6);
+
+    // 5-tap within 3.5s -> Printer Jam 1.5s easter egg (10s cooldown)
+    this.bossPokeTimestamps = this.bossPokeTimestamps.filter((t) => now - t <= 3500);
+    this.bossPokeTimestamps.push(now);
+
+    if (this.bossPokeTimestamps.length >= 5 && now >= this.jamCooldownUntil) {
+      this.bossPokeTimestamps = [];
+      this.printerJamUntil = now + 1500;
+      this.jamCooldownUntil = now + 10000;
+      this.interactionCounts.jam++;
+
+      this.playSfx('blast', 0.65, 1.2);
+      this.spawnComicPopup(
+        this.viewW / 2,
+        this.mezzY - 18,
+        '老板晕眩！打印机卡纸1.5秒！',
+        '#fde047'
+      );
+      if (this.stageCfg.isBoss) {
+        this.triggerBossBrokenStance();
+      } else {
+        for (let i = 0; i < 3; i++) {
+          const star = this.add
+            .image(this.boss.x, this.boss.y - this.boss.displayHeight - 4, 'pt_star')
+            .setScale(0.24)
+            .setTint(0xfef08a)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setDepth(35);
+          const startAng = (i * Math.PI * 2) / 3;
+          const st = { t: 0 };
+          this.tweens.add({
+            targets: st,
+            t: 1,
+            duration: 1400,
+            onUpdate: () => {
+              const a = startAng + st.t * Math.PI * 4.5;
+              star.setPosition(
+                this.boss.x + Math.cos(a) * 20,
+                this.boss.y - this.boss.displayHeight + Math.sin(a) * 6
+              );
+            },
+            onComplete: () => star.destroy(),
+          });
+        }
+      }
+      this.smokeEmitter.explode(8, this.printer.x, this.printer.y - 24);
+      return;
+    }
+
+    let voiceKey = 'voice_boss_poked';
+    let quote = '哎哟，反了天了敢戳老板！';
+    if (this.stageCfg.bossSprite === 'boss_pm') {
+      voiceKey = 'voice_pm_line';
+      quote = '这需求很简单，顺手改一下！';
+    } else if (this.stageCfg.bossSprite === 'boss_hr') {
+      voiceKey = 'voice_hr_line';
+      quote = '年轻人多锻炼，公司不会亏待你！';
+    } else if (this.stageCfg.bossSprite === 'boss_client') {
+      voiceKey = 'voice_client_broken';
+      quote = '哎呀，我的墨镜！';
+      this.bossBrokenUntil = Math.max(this.bossBrokenUntil, now + 900);
+      this.boss.setTexture('boss_client_broken');
+    }
+
+    this.playVoice(voiceKey, true);
+    this.spawnSpeechBubble(this.boss.x, this.boss.y - this.boss.displayHeight - 10, quote, true);
+  }
+
+  public handleWorkerPoke(): void {
+    const now = this.time.now;
+    this.interactionCounts.worker++;
+    this.vibrate(8);
+
+    this.tweens.killTweensOf(this.workerSprite);
+    this.workerSprite.setScale(this.workerBaseScale * 0.88, this.workerBaseScale * 1.18);
+    this.tweens.add({
+      targets: this.workerSprite,
+      scaleX: this.workerBaseScale,
+      scaleY: this.workerBaseScale,
+      duration: 240,
+      ease: 'Back.easeOut',
+    });
+
+    this.sparkEmitter.setParticleTint(0x4ade80);
+    this.sparkEmitter.explode(10, this.workerSprite.x, this.workerSprite.y - 16);
+    const glow = this.add
+      .image(this.workerSprite.x, this.workerSprite.y - 8, 'pt_glow')
+      .setScale(0.32)
+      .setTint(0x4ade80)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(34);
+    this.tweens.add({
+      targets: glow,
+      scale: 0.72,
+      alpha: 0,
+      duration: 260,
+      onComplete: () => glow.destroy(),
+    });
+
+    const pick1 = Math.random() < 0.5;
+    this.playVoice(pick1 ? 'voice_worker_poke1' : 'voice_worker_poke2', true);
+    this.spawnSpeechBubble(
+      this.workerSprite.x,
+      this.workerSprite.y - this.workerSprite.displayHeight * 0.65,
+      pick1 ? '别戳了，我在摸鱼呢！' : '谢谢续命！',
+      false
+    );
+
+    if (now >= this.workerCheerCooldownUntil) {
+      this.workerCheerCooldownUntil = now + 3000;
+      this.queueWorkerSlideRight(14);
+    }
+  }
+
+  public handlePrinterPoke(): void {
+    const now = this.time.now;
+    this.interactionCounts.printer++;
+    this.vibrate(10);
+
+    const origX = this.printer.x;
+    this.tweens.killTweensOf(this.printer);
+    this.printer.setScale(this.printerBaseScale * 1.14, this.printerBaseScale * 0.88);
+    this.tweens.add({
+      targets: this.printer,
+      x: origX + 4,
+      duration: 42,
+      yoyo: true,
+      repeat: 3,
+      onComplete: () => {
+        if (!this.printer.active) return;
+        this.printer.setPosition(origX, this.mezzY + 2);
+        this.printer.setScale(this.printerBaseScale);
+      },
+    });
+
+    if (now < this.freezeEndTime) {
+      this.playSfx('ice_break', 0.75, 1.15);
+      this.shardEmitter.setParticleTint(0xbae6fd);
+      this.shardEmitter.explode(14, this.printer.x, this.printer.y - 24);
+      this.spawnSpeechBubble(this.printer.x, this.printer.y - this.printer.displayHeight - 10, '冰碴掉一地！', false);
+    } else {
+      this.playSfx('hit', 0.58, 0.88);
+      this.smokeEmitter.explode(7, this.printer.x, this.printer.y - 28);
+      this.sparkEmitter.setParticleTint(0xfbbf24);
+      this.sparkEmitter.explode(8, this.printer.x, this.printer.y - 24);
+      this.spawnSpeechBubble(this.printer.x, this.printer.y - this.printer.displayHeight - 10, '别拍了要冒烟了！', false);
+    }
+  }
+
+  private triggerBigClearBanter(): void {
+    this.playVoice('voice_worker_bigclear', false);
+    this.spawnSpeechBubble(
+      this.workerSprite.x,
+      this.workerSprite.y - this.workerSprite.displayHeight * 0.65,
+      '驳回需求，准点下班！',
+      false
+    );
+    this.time.delayedCall(380, () => {
+      if (this.isEnded || this.onHome) return;
+      this.tweens.add({
+        targets: this.boss,
+        y: this.mezzY - 8,
+        duration: 95,
+        yoyo: true,
+        repeat: 1,
+        ease: 'Quad.easeOut',
+      });
+      this.spawnSpeechBubble(
+        this.boss.x,
+        this.boss.y - this.boss.displayHeight - 10,
+        '谁准你下班的！',
+        true
+      );
     });
   }
 
@@ -1875,6 +2146,8 @@ export class GameScene extends Phaser.Scene {
         this.spawnComicPopup(cx, cy - 12, label, '#fef08a');
         if (this.stageCfg.isBoss) {
           this.triggerBossBrokenStance();
+        } else {
+          this.triggerBigClearBanter();
         }
       }
       this.vibrate([12, 18, 18]);
@@ -1930,6 +2203,8 @@ export class GameScene extends Phaser.Scene {
     this.spawnComicPopup(this.viewW / 2, originPos.y - 16, '离职信！全员清场！', '#e9d5ff');
     if (this.stageCfg.isBoss) {
       this.triggerBossBrokenStance();
+    } else {
+      this.triggerBigClearBanter();
     }
 
     const boltG = this.add.graphics().setDepth(44).setBlendMode(Phaser.BlendModes.ADD);
@@ -2013,6 +2288,8 @@ export class GameScene extends Phaser.Scene {
 
     if (this.stageCfg.isBoss) {
       this.triggerBossBrokenStance();
+    } else {
+      this.triggerBigClearBanter();
     }
 
     for (const r of extraLasers) this.spawnLaserBeam(r);
@@ -2615,6 +2892,7 @@ export class GameScene extends Phaser.Scene {
     this.stopBgm();
 
     this.playSfx('win', 0.85, 1.0);
+    this.playVoice('voice_worker_win', true);
     this.vibrate([25, 40, 35, 40, 50]);
 
     for (const d of this.demands) {
@@ -2623,20 +2901,30 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // Stage 5 BOSS finale: blast 甲方爸爸 spinning off-screen!
+    // Victory finale: blast the stage boss spinning head-over-heels off-screen!
     if (this.stageCfg.isBoss) {
       this.boss.setTexture('boss_client_broken');
-      this.spawnExplosionBurst(this.boss.x, this.boss.y - 30, 1.4);
-      this.tweens.add({
-        targets: this.boss,
-        x: this.viewW + 120,
-        y: this.stageTop - 80,
-        angle: 720,
-        scale: 0.2,
-        duration: 720,
-        ease: 'Cubic.easeIn',
-      });
     }
+    this.spawnExplosionBurst(this.boss.x, this.boss.y - 30, 1.35);
+    this.tweens.add({
+      targets: this.boss,
+      x: this.viewW + 120,
+      y: this.stageTop - 80,
+      angle: 720,
+      scale: 0.2,
+      duration: 720,
+      ease: 'Cubic.easeIn',
+    });
+
+    this.workerSprite.setTexture('worker');
+    this.tweens.add({
+      targets: this.workerSprite,
+      y: this.workerSprite.y - 16,
+      duration: 180,
+      yoyo: true,
+      repeat: 2,
+      ease: 'Sine.easeOut',
+    });
 
     this.confettiEmitter.explode(44, this.viewW * 0.25, this.stageBottom - 40);
     this.confettiEmitter.explode(44, this.viewW * 0.75, this.stageBottom - 40);
@@ -2918,6 +3206,10 @@ export class GameScene extends Phaser.Scene {
         this.playSfx('alarm', 0.3 + this.dangerLevel * 0.22, 1.0 + this.dangerLevel * 0.12);
       }
 
+      if (this.dangerLevel > 0.65) {
+        this.playVoice('voice_worker_danger', false);
+      }
+
       if (this.dangerLevel > 0.28 && time - this.lastWorkerBubbleTime > 3800) {
         this.lastWorkerBubbleTime = time;
         this.spawnSpeechBubble(
@@ -3123,6 +3415,42 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  private stopActiveVoice(): void {
+    if (this.activeVoice) {
+      this.activeVoice.stop();
+      this.activeVoice.destroy();
+      this.activeVoice = undefined;
+    }
+  }
+
+  private playVoice(key: string, forceManual = false): void {
+    if (this.muted || !this.settings.voiceEnabled) return;
+    const now = this.time.now;
+    if (forceManual) {
+      if (now - this.lastManualVoiceTime < 600) return;
+      this.lastManualVoiceTime = now;
+    } else {
+      if (now - this.lastAutoVoiceTime < 4800) return;
+      this.lastAutoVoiceTime = now;
+    }
+    try {
+      if (!this.cache.audio.exists(key)) return;
+      this.stopActiveVoice();
+      const vol = Math.min(1, 0.95 * Math.max(0.45, this.settings.sfxVolume));
+      const snd = this.sound.add(key, { volume: vol });
+      this.activeVoice = snd;
+      snd.once(Phaser.Sound.Events.COMPLETE, () => {
+        if (this.activeVoice === snd) {
+          this.activeVoice = undefined;
+        }
+        snd.destroy();
+      });
+      snd.play();
+    } catch {
+      // Ignore autoplay lock before gesture
+    }
+  }
+
   private playSfx(key: string, volume = 0.7, rate = 1.0): void {
     if (this.muted || !this.settings.sfxEnabled || this.settings.sfxVolume <= 0) return;
     if (key === 'hit' || key === 'whoosh' || key === 'printer' || key === 'tick') {
@@ -3196,6 +3524,27 @@ export class GameScene extends Phaser.Scene {
           lockedCount,
           backflowCount,
           workerX: Math.round(this.workerBody.position.x),
+          interactionCounts: { ...this.interactionCounts },
+          printerJammed: this.time.now < this.printerJamUntil,
+          voicesLoaded: [
+            'voice_worker_poke1',
+            'voice_worker_poke2',
+            'voice_worker_bigclear',
+            'voice_worker_danger',
+            'voice_worker_win',
+            'voice_boss_start',
+            'voice_boss_urgent',
+            'voice_boss_poked',
+            'voice_client_hammer',
+            'voice_client_broken',
+            'voice_pm_line',
+            'voice_hr_line',
+          ].every((k) => this.cache.audio.exists(k)),
+          charPositions: {
+            boss: { x: Math.round(this.boss.x), y: Math.round(this.boss.y - this.boss.displayHeight * 0.5) },
+            printer: { x: Math.round(this.printer.x), y: Math.round(this.printer.y - this.printer.displayHeight * 0.5) },
+            worker: { x: Math.round(this.workerSprite.x), y: Math.round(this.workerSprite.y) },
+          },
           texturesAllLoaded: [
             'bg_office',
             'boss',

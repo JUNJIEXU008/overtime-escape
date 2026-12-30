@@ -66,6 +66,7 @@ const valBgm = document.getElementById('val-bgm') as HTMLSpanElement;
 const toggleSfx = document.getElementById('toggle-sfx') as HTMLButtonElement;
 const sliderSfx = document.getElementById('slider-sfx') as HTMLInputElement;
 const valSfx = document.getElementById('val-sfx') as HTMLSpanElement;
+const toggleVoice = document.getElementById('toggle-voice') as HTMLButtonElement;
 const toggleHaptics = document.getElementById('toggle-haptics') as HTMLButtonElement;
 const toggleShake = document.getElementById('toggle-shake') as HTMLButtonElement;
 
@@ -406,6 +407,9 @@ function syncSettingsUi(): void {
   sliderSfx.disabled = !s.sfxEnabled;
   valSfx.textContent = `${sfxPct}%`;
 
+  toggleVoice.classList.toggle('on', s.voiceEnabled);
+  toggleVoice.setAttribute('aria-checked', String(s.voiceEnabled));
+
   toggleHaptics.classList.toggle('on', s.hapticsEnabled);
   toggleHaptics.setAttribute('aria-checked', String(s.hapticsEnabled));
 
@@ -456,6 +460,10 @@ toggleSfx.addEventListener('click', () => {
 });
 sliderSfx.addEventListener('input', () => {
   saveData.settings.sfxVolume = Number(sliderSfx.value) / 100;
+  commitSettings();
+});
+toggleVoice.addEventListener('click', () => {
+  saveData.settings.voiceEnabled = !saveData.settings.voiceEnabled;
   commitSettings();
 });
 toggleHaptics.addEventListener('click', () => {

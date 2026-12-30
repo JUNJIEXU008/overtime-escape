@@ -5,6 +5,7 @@ export interface UserSettings {
   bgmVolume: number; // 0..1
   sfxEnabled: boolean;
   sfxVolume: number; // 0..1
+  voiceEnabled: boolean;
   hapticsEnabled: boolean;
   screenShakeEnabled: boolean;
 }
@@ -22,6 +23,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   bgmVolume: 0.7,
   sfxEnabled: true,
   sfxVolume: 0.85,
+  voiceEnabled: true,
   hapticsEnabled: true,
   screenShakeEnabled: true,
 };
@@ -65,6 +67,8 @@ export function loadSave(): SaveData {
       bgmVolume: clamp01(s.bgmVolume, DEFAULT_SETTINGS.bgmVolume),
       sfxEnabled: s.sfxEnabled !== undefined ? Boolean(s.sfxEnabled) : DEFAULT_SETTINGS.sfxEnabled,
       sfxVolume: clamp01(s.sfxVolume, DEFAULT_SETTINGS.sfxVolume),
+      voiceEnabled:
+        s.voiceEnabled !== undefined ? Boolean(s.voiceEnabled) : DEFAULT_SETTINGS.voiceEnabled,
       hapticsEnabled:
         s.hapticsEnabled !== undefined ? Boolean(s.hapticsEnabled) : DEFAULT_SETTINGS.hapticsEnabled,
       screenShakeEnabled:
