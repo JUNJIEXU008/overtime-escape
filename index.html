@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>打工人防加班 · 准点下班大作战</title>
+  </head>
+  <body>
+    <div id="app-shell">
+      <div id="game-frame">
+        <div id="phaser-root"></div>
+
+        <!-- Top HUD -->
+        <header id="hud-top">
+          <div class="hud-row-1">
+            <div id="stage-track" class="stage-track" aria-label="关卡进度">
+              <span class="stage-node" data-stage="1">1</span>
+              <span class="stage-line"></span>
+              <span class="stage-node" data-stage="2">2</span>
+              <span class="stage-line"></span>
+              <span class="stage-node" data-stage="3">3</span>
+              <span class="stage-line"></span>
+              <span class="stage-node" data-stage="4">4</span>
+              <span class="stage-line"></span>
+              <span class="stage-node boss" data-stage="5">BOSS</span>
+            </div>
+            <div id="endless-badge" class="endless-badge hidden">无尽摸鱼 · 最高 <span id="hud-best-endless">0</span></div>
+
+            <div class="hud-actions">
+              <button id="btn-fullscreen" class="icon-btn" type="button" aria-label="切换全屏" title="全屏显示">
+                <svg class="fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 3 21 3 21 9"></polyline>
+                  <polyline points="9 21 3 21 3 15"></polyline>
+                  <line x1="21" y1="3" x2="14" y2="10"></line>
+                  <line x1="3" y1="21" x2="10" y2="14"></line>
+                </svg>
+                <svg class="fs-exit hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="4 14 10 14 10 20"></polyline>
+                  <polyline points="20 10 14 10 14 4"></polyline>
+                  <line x1="14" y1="10" x2="21" y2="3"></line>
+                  <line x1="3" y1="21" x2="10" y2="14"></line>
+                </svg>
+              </button>
+              <button id="btn-settings" class="icon-btn" type="button" aria-label="打开设置" title="设置">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3"></circle>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                </svg>
+              </button>
+              <button id="btn-pause" class="icon-btn" type="button" aria-label="暂停游戏" title="暂停">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="6" y="4.5" width="4.2" height="15" rx="1.4"></rect>
+                  <rect x="13.8" y="4.5" width="4.2" height="15" rx="1.4"></rect>
+                </svg>
+              </button>
+              <button id="btn-mute" class="icon-btn" type="button" aria-label="切换静音" title="音效开关">
+                <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" fill-opacity="0.2"></polygon>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+                <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" fill-opacity="0.2"></polygon>
+                  <line x1="23" y1="9" x2="17" y2="15"></line>
+                  <line x1="17" y1="9" x2="23" y2="15"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="hud-row-2">
+            <span id="stage-title" class="stage-title">第1关 · 需求轰炸</span>
+            <div class="progress-wrap">
+              <div class="progress-track">
+                <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
+              </div>
+              <span id="progress-label" class="progress-label">消除120份需求: 0/120</span>
+            </div>
+          </div>
+        </header>
+
+        <!-- Floating COMBO Overlay (hidden when combo === 0) -->
+        <div id="combo-bar" class="combo-bar hidden">
+          <div id="combo-pill" class="combo-pill idle">
+            <span id="combo-text" class="combo-text">COMBO ×0</span>
+            <span id="fever-tag" class="fever-tag hidden">狂热摸鱼</span>
+          </div>
+          <div class="combo-gauge">
+            <div id="combo-fill" class="combo-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- Freeze Countdown Pill & Rush Alert Banner -->
+        <div id="freeze-pill" class="freeze-pill hidden">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="2" x2="12" y2="22"></line>
+            <line x1="2" y1="12" x2="22" y2="12"></line>
+            <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
+            <line x1="19.07" y1="4.93" x2="4.93" y2="19.07"></line>
+          </svg>
+          <span id="freeze-label">请假冻结中 6.0s</span>
+        </div>
+
+        <div id="rush-banner" class="rush-banner hidden">催命连发！双倍需求来袭！</div>
+
+        <!-- Toast & Bomb Mode Banner -->
+        <div id="game-toast" class="game-toast hidden"></div>
+        <div id="bomb-banner" class="bomb-banner hidden">
+          <span>一键撤回已就绪：点击棋盘引爆 3×3</span>
+          <button id="btn-cancel-bomb" type="button">取消</button>
+        </div>
+
+        <!-- Bottom 3-Prop Bar -->
+        <footer id="hud-bottom">
+          <button id="btn-prop-bomb" class="prop-capsule" type="button">
+            <span class="prop-icon bomb">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+                <path d="M3 3v5h5"></path>
+              </svg>
+            </span>
+            <span class="prop-text">一键撤回</span>
+            <span id="count-bomb" class="prop-badge">×2</span>
+          </button>
+
+          <button id="btn-prop-shuffle" class="prop-capsule" type="button">
+            <span class="prop-icon shuffle">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="16 3 21 3 21 8"></polyline>
+                <line x1="4" y1="20" x2="21" y2="3"></line>
+                <polyline points="21 16 21 21 16 21"></polyline>
+                <line x1="15" y1="15" x2="21" y2="21"></line>
+                <line x1="4" y1="4" x2="9" y2="9"></line>
+              </svg>
+            </span>
+            <span class="prop-text">换个工位</span>
+            <span id="count-shuffle" class="prop-badge">×2</span>
+          </button>
+
+          <button id="btn-prop-freeze" class="prop-capsule" type="button">
+            <span class="prop-icon freeze">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="2" x2="12" y2="22"></line>
+                <line x1="2" y1="12" x2="22" y2="12"></line>
+                <line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>
+                <line x1="19.07" y1="4.93" x2="4.93" y2="19.07"></line>
+              </svg>
+            </span>
+            <span class="prop-text">请假半天</span>
+            <span id="count-freeze" class="prop-badge">×1</span>
+          </button>
+        </footer>
+
+        <!-- Home Cover Screen -->
+        <div id="screen-home" class="home-overlay" role="dialog" aria-modal="true">
+          <div class="home-top-bar">
+            <div class="home-stats-pills">
+              <span class="home-pill star">★ <strong id="home-total-stars">0</strong>/15</span>
+              <span class="home-pill endless">无尽最高 <strong id="home-best-endless">0</strong></span>
+            </div>
+            <div class="hud-actions">
+              <button id="btn-home-fullscreen" class="icon-btn" type="button" aria-label="切换全屏" title="全屏显示">
+                <svg class="fs-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="15 3 21 3 21 9"></polyline>
+                  <polyline points="9 21 3 21 3 15"></polyline>
+                  <line x1="21" y1="3" x2="14" y2="10"></line>
+                  <line x1="3" y1="21" x2="10" y2="14"></line>
+                </svg>
+                <svg class="fs-exit hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="4 14 10 14 10 20"></polyline>
+                  <polyline points="20 10 14 10 14 4"></polyline>
+                  <line x1="14" y1="10" x2="21" y2="3"></line>
+                  <line x1="3" y1="21" x2="10" y2="14"></line>
+                </svg>
+              </button>
+              <button id="btn-home-settings" class="icon-btn" type="button" aria-label="打开设置" title="设置">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3"></circle>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                </svg>
+              </button>
+              <button id="btn-home-mute" class="icon-btn" type="button" aria-label="静音开关">
+                <svg id="home-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" fill-opacity="0.2"></polygon>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+                <svg id="home-sound-off" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" fill-opacity="0.2"></polygon>
+                  <line x1="23" y1="9" x2="17" y2="15"></line>
+                  <line x1="17" y1="9" x2="23" y2="15"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="home-card">
+            <div class="start-pill">准点下班大作战</div>
+            <h1 class="home-title">打工人防加班</h1>
+            <p class="home-desc">
+              点击 ≥2 个相连同色方块发射光球轰飞需求山，死守工位拒绝通宵！
+            </p>
+            <div class="special-legend">
+              <span class="legend-chip cyan">5-6消 · 激光</span>
+              <span class="legend-chip orange">7-8消 · 炸弹</span>
+              <span class="legend-chip purple">9+消 · 离职信</span>
+            </div>
+
+            <button id="btn-home-play" class="modal-cta start-cta home-main-cta" type="button">
+              开始挑战 · 第1关
+            </button>
+
+            <div class="home-sub-actions">
+              <button id="btn-open-stages" class="sub-cta" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+                  <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+                  <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+                  <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+                </svg>
+                <span>关卡选择</span>
+              </button>
+              <button id="btn-start-endless" class="sub-cta endless-cta" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z"></path>
+                </svg>
+                <span>无尽摸鱼</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Stage Select Drawer Modal -->
+        <div id="modal-stages" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+          <div class="modal-card stages-card">
+            <div class="stages-header">
+              <h2 class="stages-title">选择关卡</h2>
+              <button id="btn-close-stages" class="icon-btn" type="button" aria-label="关闭选关">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+            </div>
+            <div id="stage-grid" class="stage-grid"></div>
+          </div>
+        </div>
+
+        <!-- Settings Modal (glassmorphic + anti-click-through) -->
+        <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+          <div class="modal-card settings-card">
+            <div class="stages-header">
+              <h2 class="stages-title">游戏设置</h2>
+              <button id="btn-close-settings" class="icon-btn" type="button" aria-label="关闭设置">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+            </div>
+
+            <div class="settings-list">
+              <div class="setting-group">
+                <div class="setting-row">
+                  <span class="setting-label">BGM 背景音乐</span>
+                  <button id="toggle-bgm" class="switch-btn on" type="button" role="switch" aria-checked="true">
+                    <span class="switch-thumb"></span>
+                  </button>
+                </div>
+                <div class="slider-row">
+                  <input id="slider-bgm" class="setting-slider" type="range" min="0" max="100" value="70" />
+                  <span id="val-bgm" class="slider-val">70%</span>
+                </div>
+              </div>
+
+              <div class="setting-group">
+                <div class="setting-row">
+                  <span class="setting-label">游戏音效（SFX）</span>
+                  <button id="toggle-sfx" class="switch-btn on" type="button" role="switch" aria-checked="true">
+                    <span class="switch-thumb"></span>
+                  </button>
+                </div>
+                <div class="slider-row">
+                  <input id="slider-sfx" class="setting-slider" type="range" min="0" max="100" value="85" />
+                  <span id="val-sfx" class="slider-val">85%</span>
+                </div>
+              </div>
+
+              <div class="setting-group compact">
+                <div class="setting-row">
+                  <span class="setting-label">手机震动反馈</span>
+                  <button id="toggle-haptics" class="switch-btn on" type="button" role="switch" aria-checked="true">
+                    <span class="switch-thumb"></span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="setting-group compact">
+                <div class="setting-row">
+                  <span class="setting-label">屏幕震动特效</span>
+                  <button id="toggle-shake" class="switch-btn on" type="button" role="switch" aria-checked="true">
+                    <span class="switch-thumb"></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <button id="btn-settings-done" class="modal-cta start-cta" type="button">完成</button>
+          </div>
+        </div>
+
+        <!-- Pause Modal -->
+        <div id="modal-pause" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+          <div class="modal-card pause">
+            <h2 class="modal-title">摸鱼暂停中</h2>
+            <p class="modal-sub">老板和打印机已暂时定格，随时继续反击！</p>
+            <div class="modal-btn-stack">
+              <button id="btn-resume" class="modal-cta start-cta" type="button">继续摸鱼</button>
+              <button id="btn-restart-pause" class="modal-cta ghost-cta" type="button">重新开始</button>
+              <button id="btn-home-pause" class="modal-cta ghost-cta" type="button">返回首页</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Win Modal -->
+        <div id="modal-win" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+          <div class="modal-card win">
+            <div id="master-badge" class="master-badge hidden">全勤下班大师！</div>
+            <div class="modal-stars" id="win-stars">
+              <svg class="star-svg" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+              <svg class="star-svg big" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+              <svg class="star-svg" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+            </div>
+            <h2 class="modal-title">准点下班！</h2>
+            <p id="win-sub" class="modal-sub">所有临时需求已成功驳回，打卡溜了！</p>
+            <div class="stat-grid">
+              <div class="stat-item">
+                <span class="stat-label">驳回需求</span>
+                <span id="stat-cleared" class="stat-value">120</span>
+              </div>
+              <div class="stat-item">
+                <span class="stat-label">通关用时</span>
+                <span id="stat-time" class="stat-value">42s</span>
+              </div>
+              <div class="stat-item">
+                <span class="stat-label">最高连击</span>
+                <span id="stat-combo" class="stat-value">8连</span>
+              </div>
+            </div>
+            <div class="modal-btn-stack">
+              <button id="btn-win-primary" class="modal-cta win-cta" type="button">下一关</button>
+              <button id="btn-win-home" class="modal-cta ghost-cta" type="button">返回首页</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Lose / Endless End Modal -->
+        <div id="modal-lose" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+          <div class="modal-card lose">
+            <div id="new-record-badge" class="record-badge hidden">新纪录！</div>
+            <div class="lose-emblem">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"></circle>
+                <polyline points="12 6 12 12 16 14"></polyline>
+              </svg>
+            </div>
+            <h2 id="lose-title" class="modal-title">被迫通宵…</h2>
+            <p id="lose-sub" class="modal-sub">需求堆积如山，已被卷入通宵加班漩涡！</p>
+            <div class="stat-grid">
+              <div class="stat-item">
+                <span class="stat-label">已驳回</span>
+                <span id="lose-cleared" class="stat-value">0/120</span>
+              </div>
+              <div class="stat-item">
+                <span class="stat-label">坚持时长</span>
+                <span id="lose-time" class="stat-value">0s</span>
+              </div>
+              <div class="stat-item">
+                <span class="stat-label">最高连击</span>
+                <span id="lose-combo" class="stat-value">0连</span>
+              </div>
+            </div>
+            <div class="modal-btn-stack">
+              <button id="btn-replay-lose" class="modal-cta lose-cta" type="button">不服重来</button>
+              <button id="btn-lose-home" class="modal-cta ghost-cta" type="button">返回首页</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
