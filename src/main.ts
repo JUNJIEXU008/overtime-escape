@@ -376,6 +376,13 @@ game.events.once(Phaser.Core.Events.READY, () => {
   syncHomeUi();
 });
 
+// Force-unlock & prewarm WebAudio on very first touch/pointerdown (home or in-game) for zero-latency mobile SFX
+const forceUnlockAudio = () => {
+  gameScene.unlockAudioContext();
+};
+document.addEventListener('pointerdown', forceUnlockAudio, { capture: true, passive: true });
+document.addEventListener('touchstart', forceUnlockAudio, { capture: true, passive: true });
+
 if (typeof ResizeObserver !== 'undefined') {
   const ro = new ResizeObserver(() => syncCanvasSize());
   ro.observe(phaserRoot);

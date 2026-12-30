@@ -1,4 +1,4 @@
-// Local high-quality WAV SFX (10-step xylophone combo + UI/gameplay feedback) + looping BGM + 12 Edge Neural TTS voices
+// Local high-quality WAV SFX (10-step xylophone combo + dedicated skill SFX + UI) + climax looping BGM + 36 Edge Neural TTS voices
 export const AUDIO_ASSETS: Record<string, string> = {
   pop_1: 'assets/audio/pop_1.wav',
   pop_2: 'assets/audio/pop_2.wav',
@@ -17,6 +17,10 @@ export const AUDIO_ASSETS: Record<string, string> = {
   ui_pause: 'assets/audio/ui_pause.wav',
   ui_unpause: 'assets/audio/ui_unpause.wav',
   blast: 'assets/audio/blast.wav',
+  laser: 'assets/audio/laser.wav',
+  resign: 'assets/audio/resign.wav',
+  undo: 'assets/audio/undo.wav',
+  shuffle: 'assets/audio/shuffle.wav',
   whoosh: 'assets/audio/whoosh.wav',
   printer: 'assets/audio/printer.wav',
   hit: 'assets/audio/hit.wav',
@@ -29,17 +33,49 @@ export const AUDIO_ASSETS: Record<string, string> = {
   hammer: 'assets/audio/hammer.wav',
   tick: 'assets/audio/tick.wav',
   bgm: 'assets/audio/bgm.mp3',
-  // 12 Chinese neural TTS character voices
+
+  // 36 Chinese neural TTS character voices (4 voice actors)
+  // Worker (zh-CN-YunxiNeural) - 14
   voice_worker_poke1: 'assets/voice/voice_worker_poke1.mp3',
   voice_worker_poke2: 'assets/voice/voice_worker_poke2.mp3',
   voice_worker_bigclear: 'assets/voice/voice_worker_bigclear.mp3',
   voice_worker_danger: 'assets/voice/voice_worker_danger.mp3',
   voice_worker_win: 'assets/voice/voice_worker_win.mp3',
+  voice_worker_laser: 'assets/voice/voice_worker_laser.mp3',
+  voice_worker_bomb: 'assets/voice/voice_worker_bomb.mp3',
+  voice_worker_resign: 'assets/voice/voice_worker_resign.mp3',
+  voice_worker_freeze: 'assets/voice/voice_worker_freeze.mp3',
+  voice_worker_undo: 'assets/voice/voice_worker_undo.mp3',
+  voice_worker_shuffle: 'assets/voice/voice_worker_shuffle.mp3',
+  voice_worker_retort1: 'assets/voice/voice_worker_retort1.mp3',
+  voice_worker_retort2: 'assets/voice/voice_worker_retort2.mp3',
+  voice_worker_retort3: 'assets/voice/voice_worker_retort3.mp3',
+
+  // Boss / Client (zh-CN-YunjianNeural) - 12
   voice_boss_start: 'assets/voice/voice_boss_start.mp3',
   voice_boss_urgent: 'assets/voice/voice_boss_urgent.mp3',
   voice_boss_poked: 'assets/voice/voice_boss_poked.mp3',
   voice_client_hammer: 'assets/voice/voice_client_hammer.mp3',
   voice_client_broken: 'assets/voice/voice_client_broken.mp3',
+  voice_boss_beg1: 'assets/voice/voice_boss_beg1.mp3',
+  voice_boss_beg2: 'assets/voice/voice_boss_beg2.mp3',
+  voice_boss_angry1: 'assets/voice/voice_boss_angry1.mp3',
+  voice_boss_angry2: 'assets/voice/voice_boss_angry2.mp3',
+  voice_boss_frozen: 'assets/voice/voice_boss_frozen.mp3',
+  voice_boss_undo: 'assets/voice/voice_boss_undo.mp3',
+  voice_client_rage: 'assets/voice/voice_client_rage.mp3',
+
+  // PM (zh-CN-YunyangNeural) - 5
   voice_pm_line: 'assets/voice/voice_pm_line.mp3',
+  voice_pm_bsod: 'assets/voice/voice_pm_bsod.mp3',
+  voice_pm_align: 'assets/voice/voice_pm_align.mp3',
+  voice_pm_rush: 'assets/voice/voice_pm_rush.mp3',
+  voice_pm_beg: 'assets/voice/voice_pm_beg.mp3',
+
+  // HR (zh-CN-XiaoyiNeural) - 5
   voice_hr_line: 'assets/voice/voice_hr_line.mp3',
+  voice_hr_pancake: 'assets/voice/voice_hr_pancake.mp3',
+  voice_hr_deadline: 'assets/voice/voice_hr_deadline.mp3',
+  voice_hr_team: 'assets/voice/voice_hr_team.mp3',
+  voice_hr_beg: 'assets/voice/voice_hr_beg.mp3',
 };
