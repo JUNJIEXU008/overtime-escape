@@ -290,6 +290,27 @@ function renderEndModal(stats: GameEndStats): void {
 }
 
 const gameScene = new GameScene();
+let lastEndlessPersistMs = 0;
+let endlessPersistTimer: number | undefined;
+function persistBestEndlessThrottled(best: number): void {
+  if (best <= saveData.bestEndless) return;
+  saveData.bestEndless = best;
+  hudBestEndless.textContent = String(best);
+  homeBestEndless.textContent = String(best);
+  const now = Date.now();
+  const elapsed = now - lastEndlessPersistMs;
+  if (elapsed >= 800) {
+    lastEndlessPersistMs = now;
+    writeSave(saveData);
+  } else {
+    window.clearTimeout(endlessPersistTimer);
+    endlessPersistTimer = window.setTimeout(() => {
+      lastEndlessPersistMs = Date.now();
+      writeSave(saveData);
+    }, 800 - elapsed);
+  }
+}
+
 gameScene.setCallbacks({
   onHudUpdate: renderHud,
   onComboUpdate: renderCombo,
@@ -298,6 +319,7 @@ gameScene.setCallbacks({
   onLayoutUpdate: renderLayout,
   onToast: showToast,
   onGameEnd: renderEndModal,
+  onEndlessRecordUpdate: persistBestEndlessThrottled,
 });
 
 const phaserRoot = document.getElementById('phaser-root') as HTMLDivElement;

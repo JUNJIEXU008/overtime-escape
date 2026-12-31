@@ -55,4 +55,5 @@ export interface GameCallbacks {
   onLayoutUpdate: (metrics: LayoutMetrics) => void;
   onToast: (message: string) => void;
   onGameEnd: (stats: GameEndStats) => void;
+  onEndlessRecordUpdate?: (best: number) => void;
 }

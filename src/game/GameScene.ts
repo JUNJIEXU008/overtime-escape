@@ -34,6 +34,44 @@ const WORKER_QUOTES = ['救命要通宵了！', '我还没吃晚饭！', '别再
 
 type HapticTier = 'small' | 'combo34' | 'combo5plus' | 'laser' | 'bomb' | 'ultimate';
 type BubbleMood = 'normal' | 'angry' | 'hype';
+type ClearTier = 1 | 2 | 3 | 4;
+
+interface VfxSheetDef {
+  key: string;
+  file: string;
+  fw: number;
+  fh: number;
+  frames: number;
+  fps: number;
+  repeat?: number;
+}
+
+const VFX_SHEETS: readonly VfxSheetDef[] = [
+  { key: 'vfx_explosion_6x5', file: 'assets/vfx/vfx_explosion_6x5.png', fw: 355, fh: 355, frames: 30, fps: 42 },
+  { key: 'vfx_star_explosion_6x5', file: 'assets/vfx/vfx_star_explosion_6x5.png', fw: 140, fh: 130, frames: 30, fps: 40 },
+  { key: 'vfx_big_hit_6x5', file: 'assets/vfx/vfx_big_hit_6x5.png', fw: 557, fh: 553, frames: 30, fps: 48 },
+  { key: 'vfx_impact_white_6x4', file: 'assets/vfx/vfx_impact_white_6x4.png', fw: 291, fh: 376, frames: 24, fps: 48 },
+  { key: 'vfx_electric_ring_6x5', file: 'assets/vfx/vfx_electric_ring_6x5.png', fw: 265, fh: 265, frames: 30, fps: 42 },
+  { key: 'vfx_fire_ring_6x5', file: 'assets/vfx/vfx_fire_ring_6x5.png', fw: 421, fh: 425, frames: 30, fps: 42 },
+  { key: 'vfx_lightstreaks_6x5', file: 'assets/vfx/vfx_lightstreaks_6x5.png', fw: 517, fh: 515, frames: 30, fps: 38 },
+  { key: 'vfx_charge_7x6', file: 'assets/vfx/vfx_charge_7x6.png', fw: 321, fh: 371, frames: 42, fps: 48 },
+  { key: 'vfx_wavy_blue_6x5', file: 'assets/vfx/vfx_wavy_blue_6x5.png', fw: 437, fh: 437, frames: 30, fps: 34 },
+  { key: 'vfx_wavy_purple_6x5', file: 'assets/vfx/vfx_wavy_purple_6x5.png', fw: 453, fh: 337, frames: 30, fps: 34 },
+  { key: 'vfx_vortex_6x5', file: 'assets/vfx/vfx_vortex_6x5.png', fw: 427, fh: 431, frames: 30, fps: 30, repeat: -1 },
+  { key: 'vfx_freezing_10x9', file: 'assets/vfx/vfx_freezing_10x9.png', fw: 100, fh: 111, frames: 90, fps: 48 },
+];
+
+const ENDLESS_BOSS_ROTATION: Array<{
+  sprite: 'boss' | 'boss_pm' | 'boss_hr' | 'boss_client';
+  title: string;
+  quote: string;
+  voice: string;
+}> = [
+  { sprite: 'boss', title: '加班老板', quote: '今晚全员通宵赶工！', voice: 'voice_boss_angry1' },
+  { sprite: 'boss_pm', title: '产品经理', quote: '临时插个急单，对齐下颗粒度！', voice: 'voice_pm_rush' },
+  { sprite: 'boss_hr', title: '画饼HR', quote: '加班强度升级，年底给你画大饼！', voice: 'voice_hr_deadline' },
+  { sprite: 'boss_client', title: '甲方爸爸', quote: '我要五彩斑斓的黑，马上改！', voice: 'voice_client_rage' },
+];
 
 const WORKER_RETORTS: Array<{ text: string; voice: string }> = [
   { text: '已读不回，明天再说！', voice: 'voice_worker_retort1' },
@@ -133,6 +171,9 @@ export class GameScene extends Phaser.Scene {
   private bossPhase2 = false;
   private nextDingEventTime = 0;
   private nextBsodEventTime = 0;
+  private endlessTier = 0;
+  private endlessNewRecordReached = false;
+  private nextEndlessEventTime = 0;
   private lastRetortTime = -9999;
   private lastBubbleZoneByAnchor: Record<string, number> = {};
   private voiceQueues: Record<string, string[]> = {};
@@ -180,10 +221,15 @@ export class GameScene extends Phaser.Scene {
 
   private staticWalls: MatterJS.BodyType[] = [];
   private boss!: Phaser.GameObjects.Image;
+  private bossBaseX = 110;
+  private bossBaseY = 188;
   private printer!: Phaser.GameObjects.Image;
   private vortex!: Phaser.GameObjects.Image;
+  private vortexAnim!: Phaser.GameObjects.Sprite;
   private vortexGlow!: Phaser.GameObjects.Image;
   private vortexParticles!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private feverBorderG!: Phaser.GameObjects.Graphics;
+  private snowEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
   private workerBody!: MatterJS.BodyType;
   private workerSprite!: Phaser.GameObjects.Image;
   private workerSlideTargetX: number | null = null;
@@ -357,13 +403,118 @@ export class GameScene extends Phaser.Scene {
       this.load.image(key, `assets/vfx/${key}.png`);
     }
 
+    for (const sheet of VFX_SHEETS) {
+      this.load.spritesheet(sheet.key, sheet.file, {
+        frameWidth: sheet.fw,
+        frameHeight: sheet.fh,
+      });
+    }
+
     for (const [key, url] of Object.entries(AUDIO_ASSETS)) {
       this.load.audio(key, url);
     }
   }
 
+  private registerVfxAnims(): void {
+    for (const sheet of VFX_SHEETS) {
+      if (this.anims.exists(sheet.key)) continue;
+      if (!this.textures.exists(sheet.key)) continue;
+      const tex = this.textures.get(sheet.key);
+      const maxFrames = Math.max(1, Math.min(sheet.frames, tex.frameTotal - 1));
+      this.anims.create({
+        key: sheet.key,
+        frames: this.anims.generateFrameNumbers(sheet.key, { start: 0, end: maxFrames - 1 }),
+        frameRate: sheet.fps,
+        repeat: sheet.repeat ?? 0,
+      });
+    }
+  }
+
+  private playVfxAnim(
+    key: string,
+    x: number,
+    y: number,
+    opts?: {
+      displaySize?: number;
+      displayW?: number;
+      displayH?: number;
+      tint?: number;
+      alpha?: number;
+      angle?: number;
+      depth?: number;
+      blendMode?: Phaser.BlendModes;
+      frameRate?: number;
+    }
+  ): Phaser.GameObjects.Sprite | null {
+    if (!this.anims.exists(key) || !this.textures.exists(key)) return null;
+    const sp = this.add
+      .sprite(x, y, key)
+      .setBlendMode(opts?.blendMode ?? Phaser.BlendModes.ADD)
+      .setDepth(opts?.depth ?? 46)
+      .setAlpha(opts?.alpha ?? 1);
+    if (opts?.displayW && opts?.displayH) {
+      sp.setDisplaySize(opts.displayW, opts.displayH);
+    } else if (opts?.displaySize) {
+      sp.setDisplaySize(opts.displaySize, opts.displaySize);
+    }
+    if (opts?.tint !== undefined) sp.setTint(opts.tint);
+    if (opts?.angle !== undefined) sp.setAngle(opts.angle);
+    sp.play({ key, frameRate: opts?.frameRate });
+    sp.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => {
+      if (sp.active) sp.destroy();
+    });
+    return sp;
+  }
+
+  private flashScreen(color: number, alpha: number, duration: number, depth = 49.2): void {
+    const rect = this.add
+      .rectangle(0, 0, this.viewW, this.viewH, color, alpha)
+      .setOrigin(0, 0)
+      .setDepth(depth)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({
+      targets: rect,
+      alpha: 0,
+      duration,
+      ease: 'Quad.easeOut',
+      onComplete: () => rect.destroy(),
+    });
+  }
+
+  private dimScreen(color: number, alpha: number, holdMs: number, fadeMs = 180, depth = 44.2): void {
+    const rect = this.add
+      .rectangle(0, 0, this.viewW, this.viewH, color, 0)
+      .setOrigin(0, 0)
+      .setDepth(depth);
+    this.tweens.add({
+      targets: rect,
+      alpha,
+      duration: 70,
+      ease: 'Quad.easeOut',
+      onComplete: () => {
+        this.tweens.add({
+          targets: rect,
+          alpha: 0,
+          duration: fadeMs,
+          delay: holdMs,
+          ease: 'Quad.easeIn',
+          onComplete: () => rect.destroy(),
+        });
+      },
+    });
+  }
+
+  private resetBossTransform(): void {
+    if (!this.boss?.active) return;
+    this.tweens.killTweensOf(this.boss);
+    this.boss.setPosition(this.bossBaseX, this.bossBaseY);
+    this.boss.setScale(this.bossBaseScale);
+    this.boss.setAngle(0);
+  }
+
   create(): void {
     createProceduralParticleTextures(this);
+    this.registerVfxAnims();
 
     this.isStarted = !this.onHome;
     this.isPaused = false;
@@ -392,6 +543,9 @@ export class GameScene extends Phaser.Scene {
     this.bossPhase2 = false;
     this.nextDingEventTime = this.stageCfg.id === 2 ? this.time.now + 7500 : 0;
     this.nextBsodEventTime = this.stageCfg.id === 3 ? this.time.now + 12000 : 0;
+    this.endlessTier = 0;
+    this.endlessNewRecordReached = false;
+    this.nextEndlessEventTime = this.stageCfg.mode === 'endless' ? this.time.now + 16000 : 0;
     this.lastRetortTime = -9999;
     this.lastBubbleZoneByAnchor = {};
     this.bossIceBox = undefined;
@@ -516,6 +670,34 @@ export class GameScene extends Phaser.Scene {
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(9);
     this.vortex = this.add.image(0, 0, 'vortex').setOrigin(0.5, 0.5).setDepth(11);
+    this.vortexAnim = this.add
+      .sprite(0, 0, 'vfx_vortex_6x5')
+      .setOrigin(0.5, 0.5)
+      .setTint(0xc084fc)
+      .setAlpha(0.9)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(11.6);
+    if (this.anims.exists('vfx_vortex_6x5')) {
+      this.vortexAnim.play('vfx_vortex_6x5');
+    }
+
+    this.feverBorderG = this.add.graphics().setDepth(49).setBlendMode(Phaser.BlendModes.ADD);
+    this.snowEmitter = this.add
+      .particles(0, 0, 'pt_star', {
+        x: { min: 0, max: 420 },
+        y: -10,
+        speedX: { min: -35, max: 35 },
+        speedY: { min: 95, max: 210 },
+        scale: { start: 0.22, end: 0.05 },
+        alpha: { start: 0.9, end: 0 },
+        rotate: { min: 0, max: 360 },
+        lifespan: { min: 1400, max: 2400 },
+        frequency: 36,
+        tint: [0xe0f2fe, 0x7dd3fc, 0xffffff],
+        blendMode: 'ADD',
+        emitting: false,
+      })
+      .setDepth(48.5);
 
     this.vortexParticles = this.add
       .particles(0, 0, 'pt_star', {
@@ -781,10 +963,19 @@ export class GameScene extends Phaser.Scene {
     this.floorG.fillRect(0, this.floorY, this.viewW, 2);
 
     this.frostOverlay.clear();
-    this.frostOverlay.fillStyle(0x38bdf8, 0.22);
+    this.frostOverlay.fillStyle(0x38bdf8, 0.16);
     this.frostOverlay.fillRect(0, this.stageTop, this.viewW, this.stageH);
-    this.frostOverlay.lineStyle(3, 0xbae6fd, 0.8);
-    this.frostOverlay.strokeRect(1.5, this.stageTop + 1.5, this.viewW - 3, this.stageH - 3);
+    // Full-screen icy frosted edges (4 sides + corner crystal bevels)
+    this.frostOverlay.lineStyle(8, 0x38bdf8, 0.42);
+    this.frostOverlay.strokeRect(4, 4, this.viewW - 8, this.viewH - 8);
+    this.frostOverlay.lineStyle(3, 0xe0f2fe, 0.88);
+    this.frostOverlay.strokeRect(1.5, 1.5, this.viewW - 3, this.viewH - 3);
+    this.frostOverlay.fillStyle(0xbae6fd, 0.26);
+    this.frostOverlay.fillTriangle(0, 0, 48, 0, 0, 48);
+    this.frostOverlay.fillTriangle(this.viewW, 0, this.viewW - 48, 0, this.viewW, 48);
+    this.frostOverlay.fillTriangle(0, this.viewH, 48, this.viewH, 0, this.viewH - 48);
+    this.frostOverlay.fillTriangle(this.viewW, this.viewH, this.viewW - 48, this.viewH, this.viewW, this.viewH - 48);
+    this.frostOverlay.setDepth(47.5);
 
     this.leftDangerGlow.clear();
     this.leftDangerGlow.fillGradientStyle(0xef4444, 0xef4444, 0xef4444, 0xef4444, 0.72, 0, 0.72, 0);
@@ -818,12 +1009,17 @@ export class GameScene extends Phaser.Scene {
 
     this.bossBaseScale = Math.min((bossTargetH * 1.1) / this.boss.width, bossTargetH / this.boss.height);
     this.boss.setScale(this.bossBaseScale);
-    const bossX = printerX - Math.round((this.printer.displayWidth + this.boss.displayWidth) * 0.42);
-    this.boss.setPosition(Math.max(42, bossX), this.mezzY + 2);
+    const bossX = Math.max(42, printerX - Math.round((this.printer.displayWidth + this.boss.displayWidth) * 0.42));
+    this.bossBaseX = bossX;
+    this.bossBaseY = this.mezzY + 2;
+    this.boss.setPosition(this.bossBaseX, this.bossBaseY);
 
     const vortexTarget = Math.max(52, Math.min(72, Math.round(this.stageH * 0.28)));
     const vScale = Math.min(vortexTarget / this.vortex.width, vortexTarget / this.vortex.height);
     this.vortex.setScale(vScale).setPosition(this.vortexX, this.vortexY);
+    this.vortexAnim
+      .setPosition(this.vortexX, this.vortexY)
+      .setDisplaySize(vortexTarget * 1.5, vortexTarget * 1.5);
     this.vortexGlow
       .setPosition(this.vortexX, this.vortexY)
       .setScale((vortexTarget * 1.55) / Math.max(1, this.vortexGlow.width));
@@ -1114,17 +1310,32 @@ export class GameScene extends Phaser.Scene {
 
     this.spawnDemandFromPrinter();
 
+    // Endless late-game escalation: occasional double-shot burst at tier >= 1
+    if (this.stageCfg.mode === 'endless' && this.endlessTier >= 1) {
+      const doubleChance = Math.min(0.45, 0.14 + this.endlessTier * 0.08);
+      if (Math.random() < doubleChance) {
+        this.time.delayedCall(140, () => {
+          if (!this.isEnded && !this.isEffectivelyPaused() && this.time.now >= this.freezeEndTime) {
+            this.spawnDemandFromPrinter();
+          }
+        });
+      }
+    }
+
     if (this.spawnTimer) {
       let progress = 0;
+      let startMs = this.stageCfg.spawnStartMs;
+      let minMs = this.stageCfg.spawnMinMs;
       if (this.stageCfg.mode === 'endless') {
-        progress = Math.min(1, this.getElapsedSec() / 180);
+        progress = Math.min(1, this.getElapsedSec() / 160);
+        startMs = Math.max(360, startMs - this.endlessTier * 55);
+        minMs = Math.max(230, minMs - this.endlessTier * 30);
       } else {
         progress = Math.min(1, this.cleared / Math.max(1, this.stageCfg.target));
       }
-      const baseDelay =
-        this.stageCfg.spawnStartMs - progress * (this.stageCfg.spawnStartMs - this.stageCfg.spawnMinMs);
+      const baseDelay = startMs - progress * (startMs - minMs);
       const isRush = this.time.now < this.rushEndTime;
-      const nextDelay = Math.max(220, Math.round(isRush ? baseDelay * 0.5 : baseDelay));
+      const nextDelay = Math.max(200, Math.round(isRush ? baseDelay * 0.5 : baseDelay));
       (this.spawnTimer as unknown as { delay: number }).delay = nextDelay;
     }
   }
@@ -1136,7 +1347,7 @@ export class GameScene extends Phaser.Scene {
     this.spawnCounter++;
 
     if (this.time.now >= this.bossBrokenUntil) {
-      this.tweens.killTweensOf(this.boss);
+      this.resetBossTransform();
       this.boss.setScale(this.bossBaseScale * 1.14, this.bossBaseScale * 0.87);
       this.boss.setAngle(-5);
       this.tweens.add({
@@ -1174,6 +1385,11 @@ export class GameScene extends Phaser.Scene {
     const activeMegas = this.demands.filter((d) => !d.dying && d.kind === 'mega').length;
     const activeDeadlines = this.demands.filter((d) => !d.dying && d.kind === 'deadline').length;
 
+    const endlessBombEvery =
+      this.stageCfg.mode === 'endless'
+        ? Math.max(4, this.stageCfg.deadlineBombEvery - this.endlessTier)
+        : this.stageCfg.deadlineBombEvery;
+
     if (
       this.stageCfg.megaCrateEvery > 0 &&
       this.spawnCounter % this.stageCfg.megaCrateEvery === 0 &&
@@ -1183,9 +1399,9 @@ export class GameScene extends Phaser.Scene {
       key = 'obs_mega_crate';
       size = 38;
     } else if (
-      this.stageCfg.deadlineBombEvery > 0 &&
-      this.spawnCounter % this.stageCfg.deadlineBombEvery === 0 &&
-      activeDeadlines < 2 &&
+      endlessBombEvery > 0 &&
+      this.spawnCounter % endlessBombEvery === 0 &&
+      activeDeadlines < (this.endlessTier >= 2 ? 3 : 2) &&
       (this.stageCfg.mode !== 'endless' || this.cleared >= 40)
     ) {
       kind = 'deadline';
@@ -1362,6 +1578,11 @@ export class GameScene extends Phaser.Scene {
     this.playVoice('voice_client_rage', true);
     this.triggerHaptic('ultimate');
     this.shakeCamera(180, 0.005);
+    this.playVfxAnim('vfx_fire_ring_6x5', this.bossBaseX, this.bossBaseY - this.boss.displayHeight * 0.5, {
+      displaySize: 170,
+      tint: 0xf97316,
+      depth: 45,
+    });
     this.spawnComicPopup(this.viewW / 2, this.stageTop + this.stageH * 0.45, '甲方红温！二阶段狂暴！', '#fca5a5');
     this.spawnSpeechBubble(
       this.boss.x,
@@ -1522,6 +1743,11 @@ export class GameScene extends Phaser.Scene {
 
     const frozen = this.lockRandomBoardCells('ice', 2);
     if (frozen > 0) {
+      this.playVfxAnim('vfx_freezing_10x9', this.viewW / 2, this.boardY + this.cellSize * 2.5, {
+        displaySize: 150,
+        tint: 0xbae6fd,
+        depth: 47,
+      });
       this.spawnComicPopup(this.viewW / 2, this.boardY + 26, `蓝屏故障！冰封${frozen}格`, '#7dd3fc');
     }
     this.scheduleWorkerRetort();
@@ -1611,15 +1837,20 @@ export class GameScene extends Phaser.Scene {
       if (this.boss.active) this.boss.clearTint();
     });
 
-    const origX = this.boss.x;
-    this.tweens.killTweensOf(this.boss);
+    this.resetBossTransform();
     this.tweens.add({
       targets: this.boss,
-      x: origX - 10,
+      x: Math.max(24, this.bossBaseX - 10),
       angle: -14,
       duration: 110,
       yoyo: true,
       ease: 'Cubic.easeOut',
+      onComplete: () => {
+        if (this.boss?.active) {
+          this.boss.setPosition(this.bossBaseX, this.bossBaseY);
+          this.boss.setAngle(0);
+        }
+      },
     });
 
     this.spawnComicPopup(this.boss.x + 12, this.boss.y - this.boss.displayHeight - 6, '甲方破防！', '#fde047');
@@ -1679,19 +1910,10 @@ export class GameScene extends Phaser.Scene {
     this.smokeEmitter.explode(Math.round(8 * scale), x, y);
     this.spawnRing(x, y, 0xfb923c, 1.35 * scale);
 
-    const burst = this.add
-      .image(x, y, 'vfx_explosion_burst')
-      .setScale(0.18 * scale)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(44);
-    this.tweens.add({
-      targets: burst,
-      scale: 0.52 * scale,
-      alpha: 0,
-      angle: Phaser.Math.Between(-25, 25),
-      duration: 280,
-      ease: 'Cubic.easeOut',
-      onComplete: () => burst.destroy(),
+    this.playVfxAnim('vfx_explosion_6x5', x, y, {
+      displaySize: Math.round(148 * scale),
+      angle: Phaser.Math.Between(-20, 20),
+      depth: 46,
     });
   }
 
@@ -1901,12 +2123,16 @@ export class GameScene extends Phaser.Scene {
       onReady?.();
       return;
     }
-    const baseY = this.mezzY + 2;
+    this.resetBossTransform();
     this.boss.setTint(0xfca5a5);
-    this.tweens.killTweensOf(this.boss);
+    this.playVfxAnim('vfx_charge_7x6', this.bossBaseX, this.bossBaseY - this.boss.displayHeight * 0.52, {
+      displaySize: 120,
+      tint: 0xf87171,
+      depth: 44,
+    });
     this.tweens.add({
       targets: this.boss,
-      y: baseY - 7,
+      y: this.bossBaseY - 7,
       scaleX: this.bossBaseScale * 1.16,
       scaleY: this.bossBaseScale * 0.86,
       angle: 9,
@@ -1917,7 +2143,7 @@ export class GameScene extends Phaser.Scene {
       onComplete: () => {
         if (this.boss?.active) {
           this.boss.clearTint();
-          this.boss.setPosition(this.boss.x, baseY);
+          this.boss.setPosition(this.bossBaseX, this.bossBaseY);
           this.boss.setScale(this.bossBaseScale);
           this.boss.setAngle(0);
         }
@@ -1925,21 +2151,35 @@ export class GameScene extends Phaser.Scene {
       },
     });
     this.sparkEmitter.setParticleTint(0xef4444);
-    this.sparkEmitter.explode(8, this.boss.x + 10, this.boss.y - this.boss.displayHeight * 0.6);
+    this.sparkEmitter.explode(8, this.bossBaseX + 10, this.bossBaseY - this.boss.displayHeight * 0.6);
   }
 
   private playLaserCutscene(): void {
-    // Worker leans forward slamming keyboard -> shoots cyan-white laser beam up-stage blowing boss back!
+    // Full-screen dim 0.18s + charge VFX + giant cyan-white cannon blasting boss & printer + electric_ring!
     const wx = this.workerSprite.x;
     const wy = this.workerSprite.y;
+    const bx = this.bossBaseX;
+    const by = this.bossBaseY - this.boss.displayHeight * 0.52;
+    const px = this.printer.x;
+    const py = this.printer.y - this.printer.displayHeight * 0.5;
+
     this.playVoice('voice_worker_laser', true);
+    this.dimScreen(0x031124, 0.48, 180, 180, 44.2);
+    this.flashScreen(0x7dd3fc, 0.34, 160);
     this.spawnSpeechBubble(wx, wy - this.workerSprite.displayHeight * 0.68, '摸鱼激光！接招！', 'hype', 'worker');
 
+    // Charge VFX in front of worker
+    this.playVfxAnim('vfx_charge_7x6', wx + 8, wy - 14, {
+      displaySize: 135,
+      tint: 0x38bdf8,
+      depth: 47,
+    });
+
     this.tweens.killTweensOf(this.workerSprite);
-    this.workerSprite.setScale(this.workerBaseScale * 1.16, this.workerBaseScale * 0.86);
+    this.workerSprite.setScale(this.workerBaseScale * 1.18, this.workerBaseScale * 0.84);
     this.tweens.add({
       targets: this.workerSprite,
-      angle: { from: 12, to: -6 },
+      angle: { from: 14, to: -6 },
       duration: 55,
       yoyo: true,
       repeat: 3,
@@ -1951,61 +2191,87 @@ export class GameScene extends Phaser.Scene {
       },
     });
     this.sparkEmitter.setParticleTint(0x7dd3fc);
-    this.sparkEmitter.explode(14, wx + 12, wy - 6);
+    this.sparkEmitter.explode(18, wx + 12, wy - 8);
 
-    const bx = this.boss.x;
-    const by = this.boss.y - this.boss.displayHeight * 0.52;
-    const beamG = this.add.graphics().setDepth(45).setBlendMode(Phaser.BlendModes.ADD);
-    beamG.lineStyle(18, 0x38bdf8, 0.55);
-    beamG.lineBetween(wx + 8, wy - 10, bx, by);
-    beamG.lineStyle(7, 0xe0f2fe, 0.98);
-    beamG.lineBetween(wx + 8, wy - 10, bx, by);
+    // 3-layer giant penetrating cyan-white cannon from worker across upper stage to boss & printer
+    const beamG = this.add.graphics().setDepth(46.5).setBlendMode(Phaser.BlendModes.ADD);
+    const drawCannon = (tx: number, ty: number) => {
+      beamG.lineStyle(34, 0x0284c7, 0.38);
+      beamG.lineBetween(wx + 6, wy - 12, tx, ty);
+      beamG.lineStyle(18, 0x38bdf8, 0.78);
+      beamG.lineBetween(wx + 6, wy - 12, tx, ty);
+      beamG.lineStyle(7, 0xffffff, 1);
+      beamG.lineBetween(wx + 6, wy - 12, tx, ty);
+    };
+    drawCannon(bx, by);
+    drawCannon(px, py);
     this.tweens.add({
       targets: beamG,
       alpha: 0,
-      duration: 340,
+      duration: 380,
       ease: 'Cubic.easeOut',
       onComplete: () => beamG.destroy(),
     });
 
-    // Blow boss backwards with smoke
-    const origX = this.boss.x;
-    this.tweens.killTweensOf(this.boss);
-    this.boss.setTintFill(0xe0f2fe);
-    this.time.delayedCall(90, () => {
-      if (this.boss?.active) this.boss.clearTint();
-    });
+    // Electric rings frying boss & printer
+    this.playVfxAnim('vfx_electric_ring_6x5', bx, by, { displaySize: 165, tint: 0x7dd3fc, depth: 47 });
+    this.playVfxAnim('vfx_electric_ring_6x5', px, py, { displaySize: 145, tint: 0x38bdf8, depth: 47 });
+
+    // Boss & printer fried, twitching, smoking (locked to bossBaseX)
+    this.resetBossTransform();
+    this.boss.setTint(0x334155);
     this.tweens.add({
       targets: this.boss,
-      x: Math.max(24, origX - 18),
-      angle: -24,
-      duration: 130,
+      x: Math.max(24, this.bossBaseX - 14),
+      angle: -20,
+      duration: 55,
       yoyo: true,
-      ease: 'Back.easeOut',
+      repeat: 5,
       onComplete: () => {
-        if (this.boss?.active) this.boss.setAngle(0);
+        if (this.boss?.active) {
+          this.boss.clearTint();
+          this.boss.setPosition(this.bossBaseX, this.bossBaseY);
+          this.boss.setScale(this.bossBaseScale);
+          this.boss.setAngle(0);
+        }
       },
     });
-    this.smokeEmitter.explode(10, bx, by);
-    this.sparkEmitter.explode(12, bx, by);
+    const origPx = this.printer.x;
+    this.printer.setTint(0x334155);
+    this.tweens.killTweensOf(this.printer);
+    this.tweens.add({
+      targets: this.printer,
+      x: origPx + 5,
+      duration: 48,
+      yoyo: true,
+      repeat: 5,
+      onComplete: () => {
+        if (this.printer?.active) {
+          this.printer.clearTint();
+          this.printer.setPosition(origPx, this.mezzY + 2);
+        }
+      },
+    });
+    this.smokeEmitter.explode(16, bx, by);
+    this.smokeEmitter.explode(14, px, py);
+    this.sparkEmitter.explode(16, bx, by);
+    this.sparkEmitter.explode(14, px, py);
   }
 
   private playBombCutscene(): void {
-    // Worker raises glowing bomb, lobs parabola into demand pile -> jumps & spins 360° happily!
+    // Hitstop + pure white high-energy flash + full-screen shockwave ring + giant 30-frame explosion_6x5 + boss launched airborne spinning back to mezzanine!
     const wx = this.workerSprite.x;
     const wy = this.workerSprite.y;
-    const targetX = Phaser.Math.Clamp(this.viewW * 0.72, this.mezzW, this.viewW - 28);
-    const targetY = this.floorY - 26;
+    const targetX = Phaser.Math.Clamp(this.viewW * 0.66, this.mezzW * 0.85, this.viewW - 32);
+    const targetY = this.floorY - 32;
     this.playVoice('voice_worker_bomb', true);
     this.spawnSpeechBubble(wx, wy - this.workerSprite.displayHeight * 0.68, '吃我一记年假炸弹！', 'hype', 'worker');
+    this.playVfxAnim('vfx_charge_7x6', wx, wy - 18, { displaySize: 100, tint: 0xfb923c, depth: 46 });
 
-    const bombImg = this.add
-      .image(wx, wy - 28, 'special_bomb')
-      .setScale(0.28)
-      .setDepth(46);
+    const bombImg = this.add.image(wx, wy - 28, 'special_bomb').setScale(0.32).setDepth(46.5);
     const curve = new Phaser.Curves.QuadraticBezier(
       new Phaser.Math.Vector2(wx, wy - 28),
-      new Phaser.Math.Vector2((wx + targetX) / 2, this.stageTop + 16),
+      new Phaser.Math.Vector2((wx + targetX) / 2, this.stageTop + 12),
       new Phaser.Math.Vector2(targetX, targetY)
     );
     const st = { t: 0 };
@@ -2013,17 +2279,62 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({
       targets: st,
       t: 1,
-      duration: 280,
+      duration: 240,
       ease: 'Quad.easeIn',
       onUpdate: () => {
         curve.getPoint(st.t, tmp);
         bombImg.setPosition(tmp.x, tmp.y);
-        bombImg.angle += 18;
+        bombImg.angle += 22;
       },
       onComplete: () => {
         bombImg.destroy();
-        this.spawnExplosionBurst(targetX, targetY, 1.25);
-        this.confettiEmitter.explode(18, targetX, targetY);
+        this.triggerHitstop(34);
+        this.flashScreen(0xffffff, 0.72, 220);
+        this.shakeCamera(190, 0.0062);
+
+        // Full-screen expanding shockwave ring + giant 30-frame explosion_6x5
+        this.spawnRing(targetX, targetY, 0xfef08a, 3.6);
+        this.playVfxAnim('vfx_explosion_6x5', targetX, targetY, { displaySize: 270, depth: 47 });
+        this.playVfxAnim('vfx_fire_ring_6x5', targetX, targetY, { displaySize: 240, tint: 0xf97316, depth: 46.5 });
+
+        // Sparks & shredded paper confetti rain across screen
+        this.fireEmitter.explode(28, targetX, targetY);
+        this.sparkEmitter.setParticleTint(0xfef08a);
+        this.sparkEmitter.explode(24, targetX, targetY);
+        this.confettiEmitter.explode(36, this.viewW * 0.5, this.stageTop + 30);
+        this.confettiEmitter.explode(28, targetX, targetY);
+
+        // Shockwave blasts boss airborne spinning 360° then slamming back onto mezzanine at bossBaseX!
+        this.resetBossTransform();
+        this.boss.setTintFill(0xffffff);
+        this.time.delayedCall(90, () => {
+          if (this.boss?.active) this.boss.clearTint();
+        });
+        this.tweens.add({
+          targets: this.boss,
+          y: this.bossBaseY - 46,
+          angle: -360,
+          duration: 320,
+          ease: 'Cubic.easeOut',
+          onComplete: () => {
+            if (!this.boss?.active) return;
+            this.tweens.add({
+              targets: this.boss,
+              x: this.bossBaseX,
+              y: this.bossBaseY,
+              angle: 0,
+              duration: 210,
+              ease: 'Bounce.easeOut',
+              onComplete: () => {
+                if (this.boss?.active) {
+                  this.boss.setPosition(this.bossBaseX, this.bossBaseY);
+                  this.boss.setAngle(0);
+                }
+              },
+            });
+          },
+        });
+
         // Worker happy 360 spin jump!
         if (this.workerSprite?.active) {
           this.tweens.killTweensOf(this.workerSprite);
@@ -2040,28 +2351,72 @@ export class GameScene extends Phaser.Scene {
             },
           });
           this.starEmitter.setParticleTint(0xfef08a);
-          this.starEmitter.explode(10, this.workerSprite.x, baseY - 14);
+          this.starEmitter.explode(12, this.workerSprite.x, baseY - 14);
         }
       },
     });
   }
 
   private playResignCutscene(): void {
-    // Worker leaps & slaps giant glowing resignation letter onto boss's face -> boss blackened + ??? + printer jams 2s!
+    // Purple-gold full-screen dim + lightstreaks + wavy_purple holy aura + giant sweeping "老子不干了！" + glowing resign letter slap + star_explosion + confetti rain + printer jammed 3s!
     const wx = this.workerSprite.x;
     const wy = this.workerSprite.y;
-    const bx = this.boss.x;
-    const by = this.boss.y - this.boss.displayHeight * 0.56;
+    const bx = this.bossBaseX;
+    const by = this.bossBaseY - this.boss.displayHeight * 0.56;
     this.playVoice('voice_worker_resign', true);
     this.spawnSpeechBubble(wx, wy - this.workerSprite.displayHeight * 0.68, '离职信糊你脸上！', 'hype', 'worker');
 
-    // Printer short-circuits and jams for 2 seconds!
-    this.printerJamUntil = Math.max(this.printerJamUntil, this.time.now + 2000);
+    this.dimScreen(0x2e1065, 0.62, 420, 240, 44.2);
+    this.flashScreen(0xfef08a, 0.45, 220);
+    this.playVfxAnim('vfx_lightstreaks_6x5', this.viewW / 2, this.viewH * 0.46, {
+      displayW: this.viewW * 1.15,
+      displayH: this.viewH * 0.9,
+      tint: 0xfde047,
+      depth: 45.2,
+    });
+    this.playVfxAnim('vfx_wavy_purple_6x5', this.viewW / 2, this.stageTop + this.stageH * 0.52, {
+      displayW: this.viewW * 1.15,
+      displayH: this.stageH * 1.35,
+      tint: 0xc084fc,
+      depth: 45.5,
+    });
 
-    const letter = this.add
-      .image(wx, wy - 20, 'special_resign')
-      .setScale(0.22)
-      .setDepth(47);
+    // Full-screen sweeping banner: "老子不干了！"
+    const sweepText = this.add
+      .text(-140, this.viewH * 0.42, '老子不干了！', {
+        fontSize: '36px',
+        fontStyle: 'bold',
+        color: '#fef08a',
+        stroke: '#581c87',
+        strokeThickness: 9,
+        fontFamily: '-apple-system, PingFang SC, Microsoft YaHei, sans-serif',
+        resolution: this.dpr,
+      })
+      .setOrigin(0.5)
+      .setAngle(-4)
+      .setDepth(49.4);
+    this.tweens.add({
+      targets: sweepText,
+      x: this.viewW / 2,
+      duration: 180,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        this.tweens.add({
+          targets: sweepText,
+          x: this.viewW + 180,
+          alpha: 0,
+          duration: 240,
+          delay: 360,
+          ease: 'Cubic.easeIn',
+          onComplete: () => sweepText.destroy(),
+        });
+      },
+    });
+
+    // Printer short-circuits and jams for 3 seconds!
+    this.printerJamUntil = Math.max(this.printerJamUntil, this.time.now + 3000);
+
+    const letter = this.add.image(wx, wy - 20, 'special_resign').setScale(0.24).setDepth(47.5);
     const curve = new Phaser.Curves.QuadraticBezier(
       new Phaser.Math.Vector2(wx, wy - 20),
       new Phaser.Math.Vector2((wx + bx) / 2, this.stageTop + 10),
@@ -2072,26 +2427,30 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({
       targets: st,
       t: 1,
-      duration: 240,
+      duration: 230,
       ease: 'Cubic.easeIn',
       onUpdate: () => {
         curve.getPoint(st.t, tmp);
         letter.setPosition(tmp.x, tmp.y);
-        letter.setScale(Phaser.Math.Linear(0.22, 0.56, st.t));
-        letter.angle = Phaser.Math.Linear(-25, 8, st.t);
+        letter.setScale(Phaser.Math.Linear(0.24, 0.66, st.t));
+        letter.angle = Phaser.Math.Linear(-28, 8, st.t);
       },
       onComplete: () => {
-        // SLAP onto boss face!
-        this.spawnRing(bx, by, 0xc084fc, 1.5);
+        // SLAP onto boss face + star_explosion + golden confetti rain!
+        this.playVfxAnim('vfx_star_explosion_6x5', bx, by, { displaySize: 220, tint: 0xfef08a, depth: 48 });
+        this.spawnRing(bx, by, 0xc084fc, 1.9);
         this.sparkEmitter.setParticleTint(0xfef08a);
-        this.sparkEmitter.explode(16, bx, by);
-        this.smokeEmitter.explode(12, bx, by - 8);
+        this.sparkEmitter.explode(20, bx, by);
+        this.smokeEmitter.explode(14, bx, by - 8);
+        this.confettiEmitter.explode(42, this.viewW * 0.3, this.stageTop + 20);
+        this.confettiEmitter.explode(42, this.viewW * 0.7, this.stageTop + 20);
+
+        this.resetBossTransform();
         this.boss.setTint(0x475569);
-        this.tweens.killTweensOf(this.boss);
-        this.boss.setAngle(-12);
+        this.boss.setAngle(-14);
 
         const qm = this.add
-          .text(bx, this.boss.y - this.boss.displayHeight - 10, '???', {
+          .text(bx, this.bossBaseY - this.boss.displayHeight - 10, '???', {
             fontSize: '20px',
             fontStyle: 'bold',
             color: '#fef08a',
@@ -2101,16 +2460,21 @@ export class GameScene extends Phaser.Scene {
             resolution: this.dpr,
           })
           .setOrigin(0.5)
-          .setDepth(48);
+          .setDepth(48.5);
 
-        // Printer sparks & jams
+        // Printer sparks & jams 3s
+        this.playVfxAnim('vfx_electric_ring_6x5', this.printer.x, this.printer.y - 24, {
+          displaySize: 130,
+          tint: 0x38bdf8,
+          depth: 47,
+        });
         this.sparkEmitter.setParticleTint(0x38bdf8);
-        this.sparkEmitter.explode(12, this.printer.x, this.printer.y - 24);
-        this.smokeEmitter.explode(10, this.printer.x, this.printer.y - 26);
-        this.spawnComicPopup(this.printer.x, this.printer.y - 42, '打印机短路停机2秒！', '#e9d5ff');
+        this.sparkEmitter.explode(16, this.printer.x, this.printer.y - 24);
+        this.smokeEmitter.explode(14, this.printer.x, this.printer.y - 26);
+        this.spawnComicPopup(this.printer.x, this.printer.y - 42, '打印机炸火花卡死3秒！', '#e9d5ff');
 
-        // Boss begs after 550ms
-        this.time.delayedCall(550, () => {
+        // Boss begs after 520ms
+        this.time.delayedCall(520, () => {
           if (this.isEnded || this.onHome) return;
           const begVoice =
             this.stageCfg.bossSprite === 'boss_pm'
@@ -2120,15 +2484,14 @@ export class GameScene extends Phaser.Scene {
                 : this.pickNonRepeatVoice('bossBeg', VOICE_POOLS.bossBeg);
           this.playVoice(begVoice, false);
           this.spawnSpeechBubble(
-            this.boss.x,
-            this.boss.y - this.boss.displayHeight - 10,
+            this.bossBaseX,
+            this.bossBaseY - this.boss.displayHeight - 10,
             '别走啊！工资好商量！',
             'angry',
             'boss'
           );
         });
 
-        // Letter slowly slides off & boss recovers
         this.tweens.add({
           targets: letter,
           y: by + 34,
@@ -2149,6 +2512,7 @@ export class GameScene extends Phaser.Scene {
         this.time.delayedCall(1550, () => {
           if (this.boss?.active) {
             this.boss.clearTint();
+            this.boss.setPosition(this.bossBaseX, this.bossBaseY);
             this.boss.setAngle(0);
           }
         });
@@ -2157,104 +2521,139 @@ export class GameScene extends Phaser.Scene {
   }
 
   private playFreezeCutscene(): void {
-    // Worker throws glowing leave slip -> boss frozen inside ice block shivering!
+    // Full-screen icy edges + wavy_blue + freezing_10x9 on boss & printer + blizzard snow particles!
     const wx = this.workerSprite.x;
     const wy = this.workerSprite.y;
-    const bx = this.boss.x;
-    const by = this.boss.y - this.boss.displayHeight * 0.5;
+    const bx = this.bossBaseX;
+    const by = this.bossBaseY - this.boss.displayHeight * 0.5;
+    const px = this.printer.x;
+    const py = this.printer.y - this.printer.displayHeight * 0.45;
     this.playVoice('voice_worker_freeze', true);
     this.spawnSpeechBubble(wx, wy - this.workerSprite.displayHeight * 0.68, '假条已批，先冻会儿！', 'hype', 'worker');
 
-    const slip = this.add.image(wx, wy - 18, 'tile_leave').setScale(0.28).setDepth(46);
+    this.flashScreen(0xbae6fd, 0.42, 220);
+    this.playVfxAnim('vfx_wavy_blue_6x5', this.viewW / 2, this.viewH * 0.48, {
+      displayW: this.viewW * 1.15,
+      displayH: this.viewH * 0.92,
+      tint: 0x7dd3fc,
+      alpha: 0.82,
+      depth: 46,
+    });
+    this.snowEmitter.start();
+
+    const slip = this.add.image(wx, wy - 18, 'tile_leave').setScale(0.28).setDepth(46.5);
     this.tweens.add({
       targets: slip,
       x: bx,
       y: by,
       angle: 360,
-      duration: 240,
+      duration: 210,
       ease: 'Quad.easeOut',
       onComplete: () => {
         slip.destroy();
+        this.playVfxAnim('vfx_freezing_10x9', bx, by, { displaySize: 130, depth: 47 });
+        this.playVfxAnim('vfx_freezing_10x9', px, py, { displaySize: 120, depth: 47 });
         this.shardEmitter.setParticleTint(0x7dd3fc);
-        this.shardEmitter.explode(18, bx, by);
-        this.shardEmitter.explode(12, this.printer.x, this.printer.y - 24);
+        this.shardEmitter.explode(20, bx, by);
+        this.shardEmitter.explode(16, px, py);
 
-        // Translucent ice cube around boss
+        // Translucent ice cube around boss & printer
         this.bossIceBox?.destroy();
         const ice = this.add.graphics().setDepth(15);
         const bw = this.boss.displayWidth + 14;
         const bh = this.boss.displayHeight + 10;
-        ice.fillStyle(0x7dd3fc, 0.36);
-        ice.fillRoundedRect(bx - bw / 2, this.boss.y - bh + 2, bw, bh, 8);
-        ice.lineStyle(2, 0xe0f2fe, 0.9);
-        ice.strokeRoundedRect(bx - bw / 2, this.boss.y - bh + 2, bw, bh, 8);
+        ice.fillStyle(0x7dd3fc, 0.38);
+        ice.fillRoundedRect(bx - bw / 2, this.bossBaseY - bh + 2, bw, bh, 8);
+        ice.lineStyle(2, 0xe0f2fe, 0.92);
+        ice.strokeRoundedRect(bx - bw / 2, this.bossBaseY - bh + 2, bw, bh, 8);
+        const pw = this.printer.displayWidth + 12;
+        const ph = this.printer.displayHeight + 10;
+        ice.fillStyle(0x7dd3fc, 0.34);
+        ice.fillRoundedRect(px - pw / 2, this.mezzY - ph + 4, pw, ph, 8);
+        ice.lineStyle(2, 0xe0f2fe, 0.88);
+        ice.strokeRoundedRect(px - pw / 2, this.mezzY - ph + 4, pw, ph, 8);
         this.bossIceBox = ice;
 
-        // Boss shivers inside ice
-        const origX = this.boss.x;
+        // Boss shivers inside ice (strictly anchored to bossBaseX)
+        this.resetBossTransform();
         this.tweens.add({
-          targets: [this.boss, ice],
-          x: '+=2.5',
+          targets: this.boss,
+          x: this.bossBaseX + 2.5,
           duration: 55,
           yoyo: true,
           repeat: 14,
           onComplete: () => {
-            if (this.boss?.active) this.boss.x = origX;
+            if (this.boss?.active) this.boss.setPosition(this.bossBaseX, this.bossBaseY);
           },
         });
 
-        this.time.delayedCall(650, () => {
+        this.time.delayedCall(620, () => {
           if (this.isEnded || this.onHome) return;
           this.playVoice('voice_boss_frozen', false);
-          this.spawnSpeechBubble(bx, this.boss.y - this.boss.displayHeight - 10, '好冷啊，谁批的假条！', 'angry', 'boss');
+          this.spawnSpeechBubble(
+            this.bossBaseX,
+            this.bossBaseY - this.boss.displayHeight - 10,
+            '好冷啊，谁批的假条！',
+            'angry',
+            'boss'
+          );
         });
       },
     });
   }
 
   private playUndoCutscene(): void {
-    // "你撤回了一条加班消息" grey banner + 3~4 demands fly backwards into printer + boss jumps & slams printer!
+    // 0.35s full-screen VHS rewind glitch (cyan/red chromatic bars + scanlines + centered "◀◀ 已撤回") + demands sucked back into printer + printer bulges & smokes + boss stomps!
     this.playSfx('undo', 0.85, 1.0);
     this.playVoice('voice_worker_undo', true);
 
-    const bannerY = this.stageTop + 26;
-    const banner = this.add.container(this.viewW / 2, bannerY).setDepth(47);
-    const txt = this.add
-      .text(0, 0, '你撤回了一条加班消息', {
-        fontSize: '11px',
+    const glitchG = this.add.graphics().setDepth(49.1).setBlendMode(Phaser.BlendModes.ADD);
+    const drawGlitch = () => {
+      glitchG.clear();
+      // Scanlines
+      glitchG.fillStyle(0xe2e8f0, 0.08);
+      for (let y = 0; y < this.viewH; y += 6) {
+        glitchG.fillRect(0, y, this.viewW, 2);
+      }
+      // Cyan & red chromatic aberration strips
+      for (let i = 0; i < 6; i++) {
+        const sy = Phaser.Math.Between(20, this.viewH - 40);
+        const sh = Phaser.Math.Between(4, 16);
+        glitchG.fillStyle(0x22d3ee, 0.24);
+        glitchG.fillRect(-6, sy, this.viewW, sh);
+        glitchG.fillStyle(0xf43f5e, 0.22);
+        glitchG.fillRect(6, sy + 2, this.viewW, sh);
+      }
+    };
+    drawGlitch();
+    const glitchTimer = this.time.addEvent({ delay: 65, repeat: 4, callback: drawGlitch });
+
+    const rewindLabel = this.add
+      .text(this.viewW / 2, this.viewH * 0.44, '◀◀ 已撤回', {
+        fontSize: '30px',
         fontStyle: 'bold',
-        color: '#e2e8f0',
+        color: '#f8fafc',
+        stroke: '#0ea5e9',
+        strokeThickness: 7,
         fontFamily: '-apple-system, PingFang SC, Microsoft YaHei, sans-serif',
         resolution: this.dpr,
       })
-      .setOrigin(0.5);
-    const bw = txt.width + 24;
-    const bg = this.add.graphics();
-    bg.fillStyle(0x0f172a, 0.84);
-    bg.fillRoundedRect(-bw / 2, -12, bw, 24, 12);
-    bg.lineStyle(1, 0x94a3b8, 0.55);
-    bg.strokeRoundedRect(-bw / 2, -12, bw, 24, 12);
-    banner.add([bg, txt]);
-    banner.setScale(0.7).setAlpha(0);
+      .setOrigin(0.5)
+      .setDepth(49.4);
     this.tweens.add({
-      targets: banner,
-      scale: 1,
-      alpha: 1,
-      duration: 140,
-      ease: 'Back.easeOut',
-      onComplete: () => {
-        this.tweens.add({
-          targets: banner,
-          alpha: 0,
-          y: bannerY - 12,
-          duration: 300,
-          delay: 1200,
-          onComplete: () => banner.destroy(),
-        });
-      },
+      targets: rewindLabel,
+      x: this.viewW / 2 - 6,
+      duration: 55,
+      yoyo: true,
+      repeat: 4,
+    });
+    this.time.delayedCall(350, () => {
+      glitchTimer.remove();
+      glitchG.destroy();
+      rewindLabel.destroy();
     });
 
-    // Pull 3~4 active demands flying backwards into printer nozzle!
+    // Pull 4 active demands flying backwards into printer nozzle!
     const alive = this.demands
       .filter((d) => !d.dying && d.sprite.active && d.kind !== 'mega')
       .sort((a, b) => a.sprite.x - b.sprite.x)
@@ -2284,34 +2683,44 @@ export class GameScene extends Phaser.Scene {
         onComplete: () => {
           ghost.destroy();
           this.sparkEmitter.setParticleTint(0x38bdf8);
-          this.sparkEmitter.explode(4, nozzleX, nozzleY);
+          this.sparkEmitter.explode(5, nozzleX, nozzleY);
         },
       });
     }
 
-    // Boss jumps angrily & slaps printer
+    // Printer bulges & smokes, boss stomps angrily (locked to bossBaseX)
     this.time.delayedCall(280, () => {
       if (this.isEnded || this.onHome) return;
-      const baseY = this.mezzY + 2;
+      this.tweens.killTweensOf(this.printer);
+      this.printer.setScale(this.printerBaseScale * 1.32, this.printerBaseScale * 1.24);
+      this.tweens.add({
+        targets: this.printer,
+        scaleX: this.printerBaseScale,
+        scaleY: this.printerBaseScale,
+        duration: 280,
+        ease: 'Elastic.easeOut',
+      });
+      this.smokeEmitter.explode(14, this.printer.x, this.printer.y - 26);
+
+      this.resetBossTransform();
       this.tweens.add({
         targets: this.boss,
-        y: baseY - 10,
-        angle: 10,
+        y: this.bossBaseY - 14,
+        angle: 12,
         duration: 85,
         yoyo: true,
         repeat: 2,
         onComplete: () => {
           if (this.boss?.active) {
-            this.boss.y = baseY;
+            this.boss.setPosition(this.bossBaseX, this.bossBaseY);
             this.boss.setAngle(0);
           }
         },
       });
-      this.smokeEmitter.explode(8, this.printer.x, this.printer.y - 24);
       this.playVoice('voice_boss_undo', false);
       this.spawnSpeechBubble(
-        this.boss.x,
-        this.boss.y - this.boss.displayHeight - 10,
+        this.bossBaseX,
+        this.bossBaseY - this.boss.displayHeight - 10,
         '我的需求怎么倒回去了！',
         'angry',
         'boss'
@@ -2577,7 +2986,7 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(75, () => {
       if (this.boss.active) this.boss.clearTint();
     });
-    this.tweens.killTweensOf(this.boss);
+    this.resetBossTransform();
     this.boss.setScale(this.bossBaseScale * 0.9, this.bossBaseScale * 1.12);
     this.boss.setAngle(-16);
     this.tweens.add({
@@ -2770,14 +3179,13 @@ export class GameScene extends Phaser.Scene {
       });
     }
 
-    // Shockwave blows boss back + fire puff on boss head
-    const origX = this.boss.x;
-    this.tweens.killTweensOf(this.boss);
+    // Shockwave blows boss back + fire puff on boss head (strictly anchored to bossBaseX)
+    this.resetBossTransform();
     this.boss.setTint(0xfca5a5);
-    this.fireEmitter.explode(10, this.boss.x, this.boss.y - this.boss.displayHeight * 0.85);
+    this.fireEmitter.explode(10, this.bossBaseX, this.bossBaseY - this.boss.displayHeight * 0.85);
     this.tweens.add({
       targets: this.boss,
-      x: Math.max(24, origX - 14),
+      x: Math.max(24, this.bossBaseX - 14),
       angle: -16,
       duration: 120,
       yoyo: true,
@@ -2785,6 +3193,7 @@ export class GameScene extends Phaser.Scene {
       onComplete: () => {
         if (this.boss?.active) {
           this.boss.clearTint();
+          this.boss.setPosition(this.bossBaseX, this.bossBaseY);
           this.boss.setAngle(0);
         }
       },
@@ -2983,8 +3392,11 @@ export class GameScene extends Phaser.Scene {
 
   private executeNormalClear(group: BoardTile[], tapR: number, tapC: number): void {
     this.bumpCombo();
-    const isFever = this.combo >= 5;
-    const isHeavy = group.length >= 6;
+    const isFever = this.combo >= 10;
+    const len = group.length;
+    // 4-tier clear scale: 2-4 (Tier 1), 5-7 (Tier 2 -> laser), 8-11 (Tier 3 -> bomb), 12+ (Tier 4 -> resign)
+    const tier: ClearTier = len >= 12 ? 4 : len >= 8 ? 3 : len >= 5 ? 2 : 1;
+    const isHeavy = tier >= 3;
 
     // 10-step xylophone combo scale (pop_1..pop_10 MAX chord at natural 1.0 pitch)
     const popStep = Math.min(Math.max(this.combo, 1), 10);
@@ -2996,13 +3408,7 @@ export class GameScene extends Phaser.Scene {
     const color = group[0].color;
     const tint = TILE_TINTS[color];
     const spawnSpecial: SpecialType =
-      group.length >= 9
-        ? 'resign'
-        : group.length >= 7
-          ? 'bomb'
-          : group.length >= 5
-            ? 'laser'
-            : 'none';
+      tier === 4 ? 'resign' : tier === 3 ? 'bomb' : tier === 2 ? 'laser' : 'none';
 
     let cx = 0;
     let cy = 0;
@@ -3013,8 +3419,8 @@ export class GameScene extends Phaser.Scene {
       this.grid[t.row][t.col] = null;
       this.popTileVisual(t, tint);
     }
-    cx /= group.length;
-    cy /= group.length;
+    cx /= len;
+    cy /= len;
 
     if (spawnSpecial !== 'none') {
       this.playSfx('powerup', 0.78, 1.0);
@@ -3029,47 +3435,70 @@ export class GameScene extends Phaser.Scene {
       });
       const ringTint =
         spawnSpecial === 'laser' ? 0x38bdf8 : spawnSpecial === 'bomb' ? 0xfbbf24 : 0xc084fc;
-      this.spawnRing(this.cellCenter(tapR, tapC).x, this.cellCenter(tapR, tapC).y, ringTint, 1.15);
+      this.spawnRing(this.cellCenter(tapR, tapC).x, this.cellCenter(tapR, tapC).y, ringTint, 1.2);
     }
 
-    if (isHeavy || isFever) {
-      if (isHeavy) {
-        this.shakeCamera(95, 0.0022);
-        this.spawnRing(cx, cy, tint, 1.55);
-        const label =
-          group.length >= 9
-            ? '离职信就绪！'
-            : group.length >= 7
-              ? `${group.length}连大消除！`
-              : Phaser.Utils.Array.GetRandom(COMIC_WORDS);
-        this.spawnComicPopup(cx, cy - 12, label, '#fef08a');
-        if (this.stageCfg.isBoss) {
-          this.triggerBossBrokenStance();
-        } else {
-          this.triggerBigClearBanter();
-        }
+    if (tier === 4) {
+      // Tier 4 (12+ Epic Clear): screen dim + lightstreaks + energy deluge + star_explosion + full safe drift + boss blown dizzy + golden banner + confetti + cheer voice
+      this.triggerHaptic('ultimate');
+      this.shakeCamera(170, 0.0052);
+      this.dimScreen(0x0b051d, 0.56, 380, 220, 44.2);
+      this.flashScreen(0xfef08a, 0.42, 180);
+      this.playVfxAnim('vfx_lightstreaks_6x5', this.viewW / 2, this.viewH * 0.46, {
+        displayW: this.viewW * 1.15,
+        displayH: this.viewH * 0.9,
+        tint: 0xfde047,
+        depth: 45.2,
+      });
+      this.spawnRing(cx, cy, 0xfef08a, 2.3);
+      this.confettiEmitter.explode(42, this.viewW * 0.3, this.stageTop + 26);
+      this.confettiEmitter.explode(42, this.viewW * 0.7, this.stageTop + 26);
+      this.spawnBigBanner('史诗爆破！！', '#fef08a', '#7c2d12', 34);
+      this.playVoice('voice_worker_bigclear', true);
+      // Drift worker chair all the way back to max safe zone
+      this.queueWorkerSlideRight(Math.round(this.viewW * 0.4));
+      this.animateBossBlownDizzy();
+      if (this.stageCfg.isBoss) this.triggerBossBrokenStance();
+    } else if (tier === 3) {
+      // Tier 3 (8-11 Crit Clear): hitstop + screen flash + fire_ring & big_hit + boss clutching head sweating + gradient banner
+      this.triggerHaptic('bomb');
+      this.shakeCamera(120, 0.0034);
+      this.flashScreen(0xffffff, 0.28, 120);
+      this.spawnRing(cx, cy, tint, 1.7);
+      const label = Math.random() < 0.5 ? '暴击！' : '狠狠驳回！';
+      this.spawnBigBanner(label, '#fde047', '#991b1b', 26);
+      this.animateBossFlinchHeavy();
+      if (this.stageCfg.isBoss) {
+        this.triggerBossBrokenStance();
+      } else {
+        this.triggerBigClearBanter();
       }
+    } else if (tier === 2) {
+      // Tier 2 (5-7 Nice Clear): board ripple + 2 medium shots + big_hit + popup + boss frowns & sways
       this.triggerHaptic('combo5plus');
-    } else if (group.length >= 5 || this.combo >= 5) {
-      this.triggerHaptic('combo5plus');
-    } else if (group.length >= 3 || this.combo >= 3) {
-      this.triggerHaptic('combo34');
+      this.spawnRing(cx, cy, tint, 1.35);
+      const label = Math.random() < 0.5 ? '漂亮！' : '驳回！';
+      this.spawnComicPopup(cx, cy - 12, label, '#fef08a');
+      this.animateBossFrownSway();
     } else {
-      this.triggerHaptic('small');
+      // Tier 1 (2-4 Small Clear): 1 small shot + impact_white crisp hit, NO extra popup text
+      if (this.combo >= 3) this.triggerHaptic('combo34');
+      else this.triggerHaptic('small');
     }
 
-    const baseOrbs = group.length >= 7 ? 3 : group.length >= 4 ? 2 : 1;
-    const orbCount = Math.min(4, baseOrbs + (isFever ? 1 : 0));
-    this.fireBezierOrbs(
+    const shotCount = tier === 4 ? 4 : tier === 3 ? 3 : tier === 2 ? 2 : 1;
+    this.launchWorkerVolley(
       cx,
       cy,
+      color,
       isFever ? 0xfbbf24 : tint,
-      orbCount,
-      group.length + (isFever ? 2 : 0),
+      shotCount,
+      tier,
+      len + (isFever ? 2 : 0),
       isHeavy
     );
 
-    this.advanceProgress(group.length);
+    this.advanceProgress(len);
     this.collapseAndRefill();
   }
 
@@ -3130,7 +3559,7 @@ export class GameScene extends Phaser.Scene {
       onComplete: () => boltG.destroy(),
     });
 
-    this.fireBezierOrbs(originPos.x, originPos.y, 0xc084fc, 4, targets.length, true);
+    this.launchWorkerVolley(originPos.x, originPos.y, bestColor, 0xc084fc, 4, 4, targets.length, true);
     this.advanceProgress(targets.length + 4);
     this.collapseAndRefill();
   }
@@ -3223,10 +3652,13 @@ export class GameScene extends Phaser.Scene {
       this.popTileVisual(t, kind === 'laser' ? 0x38bdf8 : TILE_TINTS[t.color]);
     }
 
-    this.fireBezierOrbs(
+    const volleyColor = tiles[0]?.color ?? 'coffee';
+    this.launchWorkerVolley(
       originPos.x,
       originPos.y,
+      volleyColor,
       kind === 'laser' ? 0x38bdf8 : 0xfbbf24,
+      3,
       3,
       tiles.length,
       true
@@ -3269,24 +3701,168 @@ export class GameScene extends Phaser.Scene {
 
   private spawnLaserBeam(row: number): void {
     const y = this.boardY + row * this.cellSize + this.cellSize / 2;
-    const beam = this.add
-      .image(this.viewW / 2, y, 'laser_beam')
-      .setDisplaySize(this.viewW, this.cellSize * 1.15)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(44);
+    // 3-layer high-energy core laser sweeping the entire row
+    const beamG = this.add.graphics().setDepth(45).setBlendMode(Phaser.BlendModes.ADD);
+    beamG.fillStyle(0x0284c7, 0.42);
+    beamG.fillRect(0, y - this.cellSize * 0.62, this.viewW, this.cellSize * 1.24);
+    beamG.fillStyle(0x38bdf8, 0.78);
+    beamG.fillRect(0, y - this.cellSize * 0.32, this.viewW, this.cellSize * 0.64);
+    beamG.fillStyle(0xffffff, 0.98);
+    beamG.fillRect(0, y - this.cellSize * 0.12, this.viewW, this.cellSize * 0.24);
+
     this.tweens.add({
-      targets: beam,
-      scaleY: 0.05,
+      targets: beamG,
       alpha: 0,
-      duration: 260,
+      duration: 280,
       ease: 'Cubic.easeOut',
-      onComplete: () => beam.destroy(),
+      onComplete: () => beamG.destroy(),
+    });
+
+    this.playVfxAnim('vfx_electric_ring_6x5', this.viewW / 2, y, {
+      displayW: this.viewW * 0.95,
+      displayH: this.cellSize * 2.2,
+      tint: 0x7dd3fc,
+      depth: 45.5,
     });
 
     for (let c = 0; c < COLS; c++) {
       const p = this.cellCenter(row, c);
       this.sparkEmitter.setParticleTint(0x7dd3fc);
       this.sparkEmitter.explode(4, p.x, p.y);
+    }
+  }
+
+  private spawnBigBanner(text: string, color: string, stroke: string, fontSize = 28): void {
+    const banner = this.add
+      .text(this.viewW / 2, this.viewH * 0.43, text, {
+        fontSize: `${fontSize}px`,
+        fontStyle: 'bold',
+        color,
+        stroke,
+        strokeThickness: 8,
+        fontFamily: '-apple-system, PingFang SC, Microsoft YaHei, sans-serif',
+        resolution: this.dpr,
+      })
+      .setOrigin(0.5)
+      .setScale(0.3)
+      .setAngle(Phaser.Math.Between(-5, 5))
+      .setDepth(49.3);
+    this.tweens.add({
+      targets: banner,
+      scale: 1.12,
+      y: banner.y - 16,
+      duration: 170,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        this.tweens.add({
+          targets: banner,
+          y: banner.y - 26,
+          scale: 0.95,
+          alpha: 0,
+          duration: 360,
+          delay: 280,
+          ease: 'Quad.easeIn',
+          onComplete: () => banner.destroy(),
+        });
+      },
+    });
+  }
+
+  private animateBossFrownSway(): void {
+    if (!this.boss?.active || this.isEnded) return;
+    this.resetBossTransform();
+    this.tweens.add({
+      targets: this.boss,
+      x: Math.max(24, this.bossBaseX - 6),
+      angle: -8,
+      duration: 95,
+      yoyo: true,
+      ease: 'Sine.easeOut',
+      onComplete: () => {
+        if (this.boss?.active) {
+          this.boss.setPosition(this.bossBaseX, this.bossBaseY);
+          this.boss.setAngle(0);
+        }
+      },
+    });
+  }
+
+  private animateBossFlinchHeavy(): void {
+    if (!this.boss?.active || this.isEnded) return;
+    this.resetBossTransform();
+    this.boss.setTint(0xfca5a5);
+    this.sweatEmitter.explode(4, this.bossBaseX, this.bossBaseY - this.boss.displayHeight * 0.8);
+    this.tweens.add({
+      targets: this.boss,
+      x: Math.max(24, this.bossBaseX - 12),
+      angle: -16,
+      duration: 120,
+      yoyo: true,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        if (this.boss?.active) {
+          this.boss.clearTint();
+          this.boss.setPosition(this.bossBaseX, this.bossBaseY);
+          this.boss.setAngle(0);
+        }
+      },
+    });
+  }
+
+  private animateBossBlownDizzy(): void {
+    if (!this.boss?.active || this.isEnded) return;
+    this.resetBossTransform();
+    this.boss.setTintFill(0xffffff);
+    this.time.delayedCall(90, () => {
+      if (this.boss?.active) this.boss.clearTint();
+    });
+    this.tweens.add({
+      targets: this.boss,
+      x: Math.max(24, this.bossBaseX - 16),
+      y: this.bossBaseY - 28,
+      angle: -360,
+      duration: 340,
+      ease: 'Cubic.easeOut',
+      onComplete: () => {
+        if (!this.boss?.active) return;
+        this.tweens.add({
+          targets: this.boss,
+          x: this.bossBaseX,
+          y: this.bossBaseY,
+          angle: 0,
+          duration: 200,
+          ease: 'Bounce.easeOut',
+          onComplete: () => {
+            if (this.boss?.active) {
+              this.boss.setPosition(this.bossBaseX, this.bossBaseY);
+              this.boss.setAngle(0);
+            }
+          },
+        });
+      },
+    });
+    for (let i = 0; i < 3; i++) {
+      const star = this.add
+        .image(this.bossBaseX, this.bossBaseY - this.boss.displayHeight - 6, 'pt_star')
+        .setScale(0.28)
+        .setTint(0xfef08a)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(35);
+      const startAng = (i * Math.PI * 2) / 3;
+      const st = { t: 0 };
+      this.tweens.add({
+        targets: st,
+        t: 1,
+        duration: 1100,
+        onUpdate: () => {
+          const a = startAng + st.t * Math.PI * 4;
+          star.setPosition(
+            this.bossBaseX + Math.cos(a) * 22,
+            this.bossBaseY - this.boss.displayHeight + Math.sin(a) * 7
+          );
+        },
+        onComplete: () => star.destroy(),
+      });
     }
   }
 
@@ -3391,75 +3967,234 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private fireBezierOrbs(
+  private launchWorkerVolley(
     startX: number,
     startY: number,
+    color: TileColor,
     tint: number,
     count: number,
+    tier: ClearTier,
     power: number,
     isHeavy: boolean
   ): void {
     this.playSfx('whoosh', 0.36, Phaser.Math.FloatBetween(0.98, 1.14));
 
-    for (let i = 0; i < count; i++) {
-      this.time.delayedCall(i * 22, () => {
-        if (this.isEnded) return;
-        const target = this.pickDemandTarget(isHeavy);
-        const endX = target ? target.sprite.x : Phaser.Math.Between(Math.round(this.viewW * 0.54), this.viewW - 22);
-        const endY = target ? target.sprite.y : Phaser.Math.Between(this.mezzY + 24, this.floorY - 16);
+    // Step 1: Fast color energy feed from board clear center into worker (90ms)
+    const feedOrb = this.add
+      .image(startX, startY, 'pt_flare')
+      .setScale(tier >= 3 ? 0.42 : 0.3)
+      .setTint(tint)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(46);
+    const feedTrail = this.add
+      .particles(0, 0, 'pt_spark', {
+        speed: { min: 6, max: 24 },
+        scale: { start: 0.24, end: 0 },
+        alpha: { start: 0.9, end: 0 },
+        lifespan: 120,
+        frequency: 12,
+        tint,
+        blendMode: 'ADD',
+        follow: feedOrb,
+      })
+      .setDepth(45.5);
 
-        const ctrlX = (startX + endX) / 2 + Phaser.Math.Between(-72, 72) * (i % 2 === 0 ? 1 : -1);
-        const ctrlY = Math.min(startY, endY) - Phaser.Math.Between(24, 68);
-
-        const curve = new Phaser.Curves.QuadraticBezier(
-          new Phaser.Math.Vector2(startX, startY),
-          new Phaser.Math.Vector2(Phaser.Math.Clamp(ctrlX, 24, this.viewW - 24), ctrlY),
-          new Phaser.Math.Vector2(endX, endY)
+    const feedState = { t: 0 };
+    this.tweens.add({
+      targets: feedState,
+      t: 1,
+      duration: 90,
+      ease: 'Quad.easeIn',
+      onUpdate: () => {
+        const wx = this.workerSprite?.active ? this.workerSprite.x : this.viewW * 0.44;
+        const wy = this.workerSprite?.active ? this.workerSprite.y - 8 : this.floorY - 28;
+        feedOrb.setPosition(
+          Phaser.Math.Linear(startX, wx, feedState.t),
+          Phaser.Math.Linear(startY, wy, feedState.t)
         );
+      },
+      onComplete: () => {
+        feedOrb.destroy();
+        feedTrail.stop();
+        this.time.delayedCall(130, () => feedTrail.destroy());
+        if (this.isEnded) return;
 
-        // Kenney pt_flare glowing energy core + pt_spark trail
-        const orb = this.add
-          .image(startX, startY, 'pt_flare')
-          .setScale(isHeavy ? 0.36 : 0.28)
-          .setTint(tint)
-          .setBlendMode(Phaser.BlendModes.ADD)
-          .setDepth(46);
+        // Step 2: Worker leans forward & slings color-matched solid projectiles!
+        this.playWorkerThrowPose(tier, tint);
 
-        const trail = this.add
-          .particles(0, 0, 'pt_spark', {
-            speed: { min: 8, max: 30 },
-            scale: { start: 0.24, end: 0 },
-            alpha: { start: 0.9, end: 0 },
-            lifespan: 160,
-            frequency: 14,
-            tint,
-            blendMode: 'ADD',
-            follow: orb,
-          })
-          .setDepth(45);
+        const projTex = TILE_TEXTURES[color];
+        const projSize = tier === 4 ? 42 : tier === 3 ? 34 : tier === 2 ? 27 : 22;
 
-        const state = { t: 0 };
-        const tmp = new Phaser.Math.Vector2();
-        const flyMs = Math.min(230, 170 + i * 20);
-        this.tweens.add({
-          targets: state,
-          t: 1,
-          duration: flyMs,
-          ease: 'Cubic.easeInOut',
-          onUpdate: () => {
-            curve.getPoint(state.t, tmp);
-            orb.setPosition(tmp.x, tmp.y);
-            orb.angle += 12;
-          },
-          onComplete: () => {
-            orb.destroy();
-            trail.stop();
-            this.time.delayedCall(170, () => trail.destroy());
-            this.onOrbImpactUpperStage(endX, endY, tint, target, power, isHeavy);
-          },
-        });
-      });
+        for (let i = 0; i < count; i++) {
+          this.time.delayedCall(i * 34, () => {
+            if (this.isEnded) return;
+            const originX = (this.workerSprite?.active ? this.workerSprite.x : this.viewW * 0.44) + 12;
+            const originY = (this.workerSprite?.active ? this.workerSprite.y : this.floorY - 28) - 10;
+
+            let target = this.pickDemandTarget(isHeavy);
+            const forceBossFace = !target || (this.stageCfg.isBoss && i === count - 1);
+
+            const proj = this.add.image(originX, originY, projTex).setDepth(46.5);
+            const baseScale = Math.min(projSize / Math.max(1, proj.width), projSize / Math.max(1, proj.height));
+            proj.setScale(baseScale);
+
+            const trail = this.add
+              .particles(0, 0, 'pt_spark', {
+                speed: { min: 10, max: 36 },
+                scale: { start: tier >= 3 ? 0.3 : 0.22, end: 0 },
+                alpha: { start: 0.95, end: 0 },
+                lifespan: 150,
+                frequency: 12,
+                tint,
+                blendMode: 'ADD',
+                follow: proj,
+              })
+              .setDepth(45.5);
+
+            const arcOffsetX = Phaser.Math.Between(-36, 36) * (i % 2 === 0 ? 1 : -1);
+            const arcLiftY = Phaser.Math.Between(24, 58);
+            const st = { t: 0 };
+            const flyMs = Math.min(220, 155 + i * 18);
+
+            this.tweens.add({
+              targets: st,
+              t: 1,
+              duration: flyMs,
+              ease: 'Quad.easeInOut',
+              onUpdate: () => {
+                // Live homing every frame: NEVER hit empty air!
+                if (!forceBossFace) {
+                  if (!target || target.dying || !target.sprite.active) {
+                    target = this.pickDemandTarget(isHeavy);
+                  }
+                }
+                const hitBossNow = forceBossFace || !target;
+                const destX = hitBossNow ? this.bossBaseX : target!.sprite.x;
+                const destY = hitBossNow
+                  ? this.bossBaseY - this.boss.displayHeight * 0.52
+                  : target!.sprite.y;
+                const ctrlX = Phaser.Math.Clamp((originX + destX) / 2 + arcOffsetX, 20, this.viewW - 20);
+                const ctrlY = Math.min(originY, destY) - arcLiftY;
+
+                const u = 1 - st.t;
+                const px = u * u * originX + 2 * u * st.t * ctrlX + st.t * st.t * destX;
+                const py = u * u * originY + 2 * u * st.t * ctrlY + st.t * st.t * destY;
+                proj.setPosition(px, py);
+                proj.angle += tier >= 3 ? 24 : 18;
+              },
+              onComplete: () => {
+                const finalX = proj.x;
+                const finalY = proj.y;
+                proj.destroy();
+                trail.stop();
+                this.time.delayedCall(160, () => trail.destroy());
+                if (this.isEnded) return;
+
+                if (forceBossFace || !target || target.dying || !target.sprite.active) {
+                  const fallbackTarget = !forceBossFace ? this.pickDemandTarget(isHeavy) : null;
+                  if (fallbackTarget) {
+                    this.onProjectileImpactDemand(
+                      fallbackTarget.sprite.x,
+                      fallbackTarget.sprite.y,
+                      tint,
+                      fallbackTarget,
+                      tier,
+                      power,
+                      isHeavy
+                    );
+                  } else {
+                    this.hitBossDirect(tier, tint);
+                  }
+                } else {
+                  this.onProjectileImpactDemand(
+                    finalX,
+                    finalY,
+                    tint,
+                    target,
+                    tier,
+                    power,
+                    isHeavy
+                  );
+                }
+              },
+            });
+          });
+        }
+      },
+    });
+  }
+
+  private playWorkerThrowPose(tier: ClearTier, tint: number): void {
+    if (!this.workerSprite?.active) return;
+    this.tweens.killTweensOf(this.workerSprite);
+    this.workerSprite.setScale(this.workerBaseScale * 1.18, this.workerBaseScale * 0.85);
+    this.workerSprite.setAngle(tier >= 3 ? 18 : 13);
+    this.tweens.add({
+      targets: this.workerSprite,
+      scaleX: this.workerBaseScale,
+      scaleY: this.workerBaseScale,
+      angle: 0,
+      duration: 165,
+      ease: 'Back.easeOut',
+    });
+    const flash = this.add
+      .image(this.workerSprite.x + 12, this.workerSprite.y - 10, 'pt_glow')
+      .setScale(tier >= 3 ? 0.45 : 0.28)
+      .setTint(tint)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(45);
+    this.tweens.add({
+      targets: flash,
+      scale: 0.75,
+      alpha: 0,
+      duration: 170,
+      onComplete: () => flash.destroy(),
+    });
+  }
+
+  private hitBossDirect(tier: ClearTier, tint: number): void {
+    if (this.isEnded || !this.boss?.active) return;
+    const bx = this.bossBaseX;
+    const by = this.bossBaseY - this.boss.displayHeight * 0.52;
+    this.playSfx('hit', 0.72, Phaser.Math.FloatBetween(0.92, 1.12));
+
+    if (tier >= 4) {
+      this.playVfxAnim('vfx_star_explosion_6x5', bx, by, { displaySize: 175, tint: 0xfef08a, depth: 47 });
+    } else if (tier >= 2) {
+      this.playVfxAnim('vfx_big_hit_6x5', bx, by, { displaySize: 130, tint, depth: 47 });
+    } else {
+      this.playVfxAnim('vfx_impact_white_6x4', bx, by, { displaySize: 96, tint, depth: 47 });
     }
+
+    this.starEmitter.setParticleTint(tint);
+    this.starEmitter.explode(tier >= 3 ? 12 : 7, bx, by);
+
+    // Boss flash white + recoil hop (strictly anchored to bossBaseX)
+    this.resetBossTransform();
+    this.boss.setTintFill(0xffffff);
+    this.time.delayedCall(80, () => {
+      if (this.boss?.active) this.boss.clearTint();
+    });
+    this.tweens.add({
+      targets: this.boss,
+      x: Math.max(24, this.bossBaseX - (tier >= 3 ? 12 : 7)),
+      y: this.bossBaseY - (tier >= 3 ? 10 : 5),
+      angle: tier >= 3 ? -16 : -9,
+      duration: 95,
+      yoyo: true,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        if (this.boss?.active) {
+          this.boss.setPosition(this.bossBaseX, this.bossBaseY);
+          this.boss.setAngle(0);
+        }
+      },
+    });
+
+    if (this.stageCfg.isBoss) {
+      this.advanceProgress(tier >= 3 ? 2 : 1);
+    }
+    this.queueWorkerSlideRight(14 + tier * 4);
   }
 
   private pickDemandTarget(isHeavy: boolean): DemandBody | null {
@@ -3484,19 +4219,24 @@ export class GameScene extends Phaser.Scene {
     return alive[0];
   }
 
-  private onOrbImpactUpperStage(
+  private onProjectileImpactDemand(
     x: number,
     y: number,
     tint: number,
     target: DemandBody | null,
+    tier: ClearTier,
     power: number,
     isHeavy: boolean
   ): void {
     if (this.isEnded) return;
 
     const victim = target && !target.dying && target.sprite.active ? target : this.pickDemandTarget(isHeavy);
+    if (!victim) {
+      this.hitBossDirect(tier, tint);
+      return;
+    }
 
-    if (victim && victim.kind === 'mega' && !isHeavy) {
+    if (victim.kind === 'mega' && !isHeavy) {
       this.playSfx('invalid', 0.68, 1.32);
       this.sparkEmitter.setParticleTint(0xfef08a);
       this.sparkEmitter.explode(10, victim.sprite.x, victim.sprite.y);
@@ -3504,23 +4244,38 @@ export class GameScene extends Phaser.Scene {
       this.time.delayedCall(75, () => {
         if (victim.sprite.active) victim.sprite.clearTint();
       });
-      this.spawnComicPopup(victim.sprite.x, victim.sprite.y - 24, '需6连消或炸弹击碎！', '#fda4af');
+      this.spawnComicPopup(victim.sprite.x, victim.sprite.y - 24, '需8连消或炸弹击碎！', '#fda4af');
       this.queueWorkerSlideRight(12);
       return;
     }
 
-    this.playSfx('hit', 0.62, Phaser.Math.FloatBetween(0.92, 1.14));
-    const impactX = victim ? victim.sprite.x : x;
-    const impactY = victim ? victim.sprite.y : y;
-    this.starEmitter.setParticleTint(tint);
-    this.starEmitter.explode(power >= 4 ? 10 : 6, impactX, impactY);
-    this.sparkEmitter.setParticleTint(tint);
-    this.sparkEmitter.explode(power >= 4 ? 12 : 8, impactX, impactY);
-    this.confettiEmitter.explode(power >= 4 ? 10 : 6, impactX, impactY);
-    this.spawnRing(impactX, impactY, tint, power >= 6 ? 1.4 : power >= 4 ? 1.1 : 0.8);
+    this.playSfx('hit', 0.66, Phaser.Math.FloatBetween(0.92, 1.14));
+    const impactX = victim.sprite.x;
+    const impactY = victim.sprite.y;
 
-    const splashRadius = power >= 9 || isHeavy ? 82 : power >= 4 ? 56 : 32;
-    const maxTargets = power >= 9 ? 5 : power >= 6 ? 4 : power >= 4 ? 3 : 2;
+    // Tier-specific real spritesheet VFX at impact point
+    if (tier === 4) {
+      this.playVfxAnim('vfx_star_explosion_6x5', impactX, impactY, { displaySize: 195, tint: 0xfef08a, depth: 47 });
+    } else if (tier === 3) {
+      this.playVfxAnim('vfx_fire_ring_6x5', impactX, impactY, { displaySize: 165, tint: 0xfb923c, depth: 46.5 });
+      this.playVfxAnim('vfx_big_hit_6x5', impactX, impactY, { displaySize: 138, tint, depth: 47 });
+    } else if (tier === 2) {
+      this.playVfxAnim('vfx_big_hit_6x5', impactX, impactY, { displaySize: 112, tint, depth: 47 });
+    } else {
+      this.playVfxAnim('vfx_impact_white_6x4', impactX, impactY, { displaySize: 82, tint, depth: 47 });
+    }
+
+    this.starEmitter.setParticleTint(tint);
+    this.starEmitter.explode(tier >= 3 ? 12 : 6, impactX, impactY);
+    this.sparkEmitter.setParticleTint(tint);
+    this.sparkEmitter.explode(tier >= 3 ? 14 : 8, impactX, impactY);
+    if (tier >= 2) {
+      this.confettiEmitter.explode(tier >= 3 ? 14 : 7, impactX, impactY);
+    }
+
+    // 4-tier kill count & splash radius: Tier 1 (1-2), Tier 2 (3-4), Tier 3 (6-8), Tier 4 (10+)
+    const splashRadius = tier === 4 ? 150 : tier === 3 ? 102 : tier === 2 ? 64 : 34;
+    const maxTargets = tier === 4 ? 12 : tier === 3 ? 7 : tier === 2 ? 4 : 2;
 
     const hitOne = (d: DemandBody): boolean => {
       if (d.kind === 'mega') {
@@ -3528,7 +4283,7 @@ export class GameScene extends Phaser.Scene {
         this.playSfx('blast', 0.85, 1.05);
         this.triggerHitstop(22);
         this.shakeCamera(125, 0.0038);
-        this.spawnExplosionBurst(d.sprite.x, d.sprite.y, 1.15);
+        this.spawnExplosionBurst(d.sprite.x, d.sprite.y, 1.2);
         this.confettiEmitter.explode(24, d.sprite.x, d.sprite.y);
         this.spawnComicPopup(d.sprite.x, d.sprite.y - 18, '终版粉碎！', '#fde047');
         this.destroyDemandWithJuice(d);
@@ -3553,7 +4308,7 @@ export class GameScene extends Phaser.Scene {
     };
 
     const blastedSet = new Set<DemandBody>();
-    if (victim && hitOne(victim)) {
+    if (hitOne(victim)) {
       blastedSet.add(victim);
     }
 
@@ -3563,16 +4318,24 @@ export class GameScene extends Phaser.Scene {
         d,
         dist: Phaser.Math.Distance.Between(impactX, impactY, d.sprite.x, d.sprite.y),
       }))
-      .filter((item) => item.dist <= splashRadius)
       .sort((a, b) => a.dist - b.dist);
 
     for (const item of nearby) {
-      if (blastedSet.size >= maxTargets) break;
-      if (item.d.kind === 'mega' && !isHeavy) continue;
-      if (hitOne(item.d)) blastedSet.add(item.d);
+      if (item.dist <= splashRadius && blastedSet.size < maxTargets) {
+        if (item.d.kind === 'mega' && !isHeavy) continue;
+        if (hitOne(item.d)) blastedSet.add(item.d);
+      } else if (item.dist <= splashRadius + 75 && item.d.sprite.body) {
+        // Real Matter.js radial knockback impulse on surviving surrounding demands!
+        const angle = Math.atan2(item.d.sprite.y - impactY, item.d.sprite.x - impactX);
+        const strength = (tier >= 3 ? 6.5 : 3.8) * (1 - item.dist / (splashRadius + 85));
+        item.d.sprite.setVelocity(
+          Math.max(1.2, Math.cos(angle) * strength + 1.8),
+          Math.min(-1.5, Math.sin(angle) * strength - 2.2)
+        );
+      }
     }
 
-    const nudge = Math.min(24 + power * 1.7, 42);
+    const nudge = Math.min(20 + power * 1.8 + tier * 5, 48);
     this.queueWorkerSlideRight(nudge);
   }
 
@@ -3591,20 +4354,25 @@ export class GameScene extends Phaser.Scene {
     const sp = demand.sprite;
     if (!sp.active) return;
 
+    // 50ms flash white + squash-stretch bounce BEFORE shattering out!
+    const origSX = sp.scaleX;
+    const origSY = sp.scaleY;
     sp.setTintFill(0xffffff);
+    sp.setScale(origSX * 1.24, origSY * 0.72);
     sp.setSensor(true);
-    sp.setVelocity(Phaser.Math.FloatBetween(-2.2, 4.4), Phaser.Math.FloatBetween(-7.0, -4.4));
-    sp.setAngularVelocity(Phaser.Math.FloatBetween(-0.3, 0.3));
 
-    this.time.delayedCall(70, () => {
+    this.time.delayedCall(50, () => {
       if (!sp.active) return;
       sp.clearTint();
+      sp.setScale(origSX * 0.92, origSY * 1.16);
+      sp.setVelocity(Phaser.Math.FloatBetween(-2.2, 4.8), Phaser.Math.FloatBetween(-7.2, -4.4));
+      sp.setAngularVelocity(Phaser.Math.FloatBetween(-0.34, 0.34));
       this.tweens.add({
         targets: sp,
         alpha: 0,
-        scaleX: sp.scaleX * 0.35,
-        scaleY: sp.scaleY * 0.35,
-        duration: 190,
+        scaleX: origSX * 0.3,
+        scaleY: origSY * 0.3,
+        duration: 185,
         ease: 'Quad.easeIn',
         onComplete: () => sp.destroy(),
       });
@@ -3824,6 +4592,18 @@ export class GameScene extends Phaser.Scene {
       if (prev < 60 && this.cleared >= 60) {
         this.callbacks?.onToast('难度升级！续命红牛加入棋盘！');
       }
+      // Real-time endless high score update + throttled localStorage persistence
+      if (this.cleared > this.bestEndless) {
+        this.bestEndless = this.cleared;
+        this.endlessNewRecordReached = true;
+        this.callbacks?.onEndlessRecordUpdate?.(this.bestEndless);
+      }
+      // Late-game escalation every 150 cleared demands: boss rotation + locks/bombs + faster spawns
+      const nextTier = Math.floor(this.cleared / 150);
+      if (nextTier > this.endlessTier) {
+        this.endlessTier = nextTier;
+        this.triggerEndlessTierEscalation(nextTier);
+      }
       this.emitHud();
       return;
     }
@@ -3835,6 +4615,32 @@ export class GameScene extends Phaser.Scene {
     if (this.cleared >= this.stageCfg.target && !this.isEnded) {
       this.triggerVictory();
     }
+  }
+
+  private triggerEndlessTierEscalation(tier: number): void {
+    const rot = ENDLESS_BOSS_ROTATION[tier % ENDLESS_BOSS_ROTATION.length];
+    if (this.boss?.active) {
+      this.boss.setTexture(rot.sprite);
+      this.resetBossTransform();
+    }
+    this.playVfxAnim('vfx_fire_ring_6x5', this.bossBaseX, this.bossBaseY - this.boss.displayHeight * 0.5, {
+      displaySize: 165,
+      tint: 0xf97316,
+      depth: 46,
+    });
+    this.playSfx('alarm', 0.52, 1.25);
+    this.playVoice(rot.voice, false);
+    this.spawnBigBanner(`加班强度 Lv.${tier + 1} · ${rot.title}登场！`, '#fde047', '#7f1d1d', 20);
+    this.spawnSpeechBubble(
+      this.bossBaseX,
+      this.bossBaseY - this.boss.displayHeight - 10,
+      rot.quote,
+      'angry',
+      'boss'
+    );
+    // Mix unread locks / BSOD ice locks / deadline bombs as intensity rises
+    const lockKind: Exclude<LockType, 'none'> = tier % 2 === 1 ? 'unread' : 'ice';
+    this.lockRandomBoardCells(lockKind, Math.min(3, 1 + Math.floor(tier / 2)));
   }
 
   private getElapsedSec(): number {
@@ -3938,8 +4744,12 @@ export class GameScene extends Phaser.Scene {
     });
 
     const elapsedSec = this.getElapsedSec();
-    const isNewRecord = this.stageCfg.mode === 'endless' && this.cleared > this.bestEndless;
-    if (isNewRecord) this.bestEndless = this.cleared;
+    const isNewRecord =
+      this.stageCfg.mode === 'endless' &&
+      (this.endlessNewRecordReached || this.cleared > this.bestEndless);
+    if (this.stageCfg.mode === 'endless' && this.cleared > this.bestEndless) {
+      this.bestEndless = this.cleared;
+    }
 
     this.time.delayedCall(600, () => {
       this.callbacks?.onGameEnd({
@@ -3961,7 +4771,11 @@ export class GameScene extends Phaser.Scene {
   update(time: number, delta: number): void {
     this.updateBgmDynamics(delta);
     this.updateStageVisualFx(time);
-    this.vortex.angle += this.isEffectivelyPaused() ? 0 : 1.9;
+    this.updateFeverBorder(time);
+    if (!this.isEffectivelyPaused()) {
+      this.vortex.angle += 1.9;
+      if (this.vortexAnim?.active) this.vortexAnim.angle -= 0.9;
+    }
     this.vortexGlow.setAlpha(0.62 + Math.sin(time * 0.006) * 0.18);
 
     if (this.stageCfg.isBoss) {
@@ -4008,6 +4822,11 @@ export class GameScene extends Phaser.Scene {
     if (this.stageCfg.id === 3 && !isFrozen && this.nextBsodEventTime > 0 && time >= this.nextBsodEventTime) {
       this.nextBsodEventTime = time + 12000;
       this.triggerBsodGlitchEvent();
+    }
+    if (this.stageCfg.mode === 'endless' && !isFrozen && this.endlessTier >= 1 && this.nextEndlessEventTime > 0 && time >= this.nextEndlessEventTime) {
+      this.nextEndlessEventTime = time + Math.max(11000, 18000 - this.endlessTier * 1500);
+      const lockKind: Exclude<LockType, 'none'> = Math.random() < 0.5 ? 'unread' : 'ice';
+      this.lockRandomBoardCells(lockKind, 1);
     }
     if (this.stageCfg.rushIntervalMs > 0 && time >= this.freezeEndTime) {
       if (!this.rushActive && this.nextRushTime > 0 && time >= this.nextRushTime) {
@@ -4070,6 +4889,7 @@ export class GameScene extends Phaser.Scene {
       this.bossIceBox?.destroy();
       this.bossIceBox = undefined;
       this.frostOverlay.setAlpha(0);
+      this.snowEmitter?.stop();
       this.callbacks?.onFreezeUpdate(0);
     }
 
@@ -4097,10 +4917,11 @@ export class GameScene extends Phaser.Scene {
       }
 
       if (!isFrozen && d.sprite.y > this.mezzY + 20 && d.sprite.x > wx + 14) {
+        const pushBonus = this.stageCfg.mode === 'endless' ? this.endlessTier * 0.000018 : 0;
         this.matter.body.applyForce(
           body,
           { x: d.sprite.x, y: d.sprite.y },
-          { x: -this.stageCfg.pushForce, y: 0 }
+          { x: -(this.stageCfg.pushForce + pushBonus), y: 0 }
         );
       }
     }
@@ -4221,6 +5042,40 @@ export class GameScene extends Phaser.Scene {
 
     if (curWx <= this.loseX) {
       this.triggerDefeat();
+    }
+  }
+
+  private updateFeverBorder(time: number): void {
+    this.feverBorderG.clear();
+    if (!this.isStarted || this.isEnded || this.onHome || this.combo < 10) return;
+
+    const isSuperFever = this.combo >= 50;
+    const primary = isSuperFever ? 0xc084fc : 0xf97316;
+    const secondary = isSuperFever ? 0xfef08a : 0xfbbf24;
+    const pulse = 0.55 + 0.35 * Math.sin(time * (isSuperFever ? 0.012 : 0.008));
+
+    // Glowing 4-side flowing neon border
+    this.feverBorderG.lineStyle(isSuperFever ? 12 : 9, primary, 0.35 * pulse);
+    this.feverBorderG.strokeRect(4, 4, this.viewW - 8, this.viewH - 8);
+    this.feverBorderG.lineStyle(isSuperFever ? 4 : 3, secondary, 0.82 * pulse);
+    this.feverBorderG.strokeRect(1.5, 1.5, this.viewW - 3, this.viewH - 3);
+
+    // Flowing light runners along top/bottom/left/right edges
+    const phase = (time * (isSuperFever ? 0.0014 : 0.001)) % 1;
+    const segLen = 90;
+    const topX = phase * this.viewW;
+    this.feverBorderG.lineStyle(4, secondary, 0.95);
+    this.feverBorderG.lineBetween(topX, 2, Math.min(this.viewW, topX + segLen), 2);
+    const botX = (1 - phase) * this.viewW;
+    this.feverBorderG.lineBetween(Math.max(0, botX - segLen), this.viewH - 2, botX, this.viewH - 2);
+
+    // Floating edge sparkles
+    if (Math.random() < (isSuperFever ? 0.35 : 0.2)) {
+      const side = Phaser.Math.Between(0, 3);
+      const sx = side === 0 ? 6 : side === 1 ? this.viewW - 6 : Phaser.Math.Between(12, this.viewW - 12);
+      const sy = side === 2 ? 6 : side === 3 ? this.viewH - 6 : Phaser.Math.Between(12, this.viewH - 12);
+      this.starEmitter.setParticleTint(Math.random() < 0.5 ? primary : secondary);
+      this.starEmitter.explode(1, sx, sy);
     }
   }
 
@@ -4437,8 +5292,38 @@ export class GameScene extends Phaser.Scene {
     this.shuffleCount--;
     this.lastInputMs = this.time.now;
     this.emitHud();
-    this.callbacks?.onToast('工位已重排！');
+    this.callbacks?.onToast('青金旋风！工位重排并吹退需求！');
     this.playVoice('voice_worker_shuffle', true);
+    this.triggerHaptic('combo5plus');
+
+    // Cyan-gold whirlwind sweeping across the whole screen
+    this.flashScreen(0x2dd4bf, 0.28, 180);
+    this.playVfxAnim('vfx_wavy_blue_6x5', this.viewW / 2, this.viewH * 0.46, {
+      displayW: this.viewW * 1.15,
+      displayH: this.viewH * 0.9,
+      tint: 0x2dd4bf,
+      depth: 46,
+    });
+    this.playVfxAnim('vfx_lightstreaks_6x5', this.viewW / 2, this.stageTop + this.stageH * 0.55, {
+      displayW: this.viewW * 1.1,
+      displayH: this.stageH * 1.2,
+      tint: 0xfef08a,
+      depth: 46.5,
+    });
+
+    // Blow approaching demands far back to the right + slide worker to safety!
+    for (const d of this.demands) {
+      if (d.dying || !d.sprite.active || !d.sprite.body) continue;
+      if (d.sprite.y > this.mezzY + 12) {
+        const pushedX = Math.min(this.viewW - 18, d.sprite.x + 76);
+        this.matter.body.setPosition(d.sprite.body as MatterJS.BodyType, {
+          x: pushedX,
+          y: Math.max(this.mezzY + 26, d.sprite.y - 18),
+        });
+        d.sprite.setVelocity(Phaser.Math.FloatBetween(3.6, 6.2), Phaser.Math.FloatBetween(-3.8, -1.6));
+      }
+    }
+    this.queueWorkerSlideRight(64);
     this.shuffleBoard(false);
   }
 
@@ -4645,6 +5530,13 @@ export class GameScene extends Phaser.Scene {
           audioAllLoaded: Object.keys(AUDIO_ASSETS).every((k) => this.cache.audio.exists(k)),
           audioTotalCount: Object.keys(AUDIO_ASSETS).length,
           bossPhase2: this.bossPhase2,
+          bossBaseX: Math.round(this.bossBaseX),
+          bossX: Math.round(this.boss.x),
+          endlessTier: this.endlessTier,
+          bestEndless: this.bestEndless,
+          vfxSheetsLoaded: VFX_SHEETS.every((s) => this.textures.exists(s.key)),
+          vfxAnimsLoaded: VFX_SHEETS.every((s) => this.anims.exists(s.key)),
+          vfxCount: VFX_SHEETS.length,
           audioPrewarmed: this.audioPrewarmed,
           combo: this.combo,
           dangerLevel: Number(this.dangerLevel.toFixed(3)),
@@ -4702,12 +5594,20 @@ export class GameScene extends Phaser.Scene {
       },
       triggerDingEvent: () => this.triggerDingHarassment(),
       triggerBsodEvent: () => this.triggerBsodGlitchEvent(),
-      playCutscene: (kind: 'laser' | 'bomb' | 'resign' | 'freeze' | 'undo') => {
+      playCutscene: (kind: 'laser' | 'bomb' | 'resign' | 'freeze' | 'undo' | 'shuffle') => {
         if (kind === 'laser') this.playLaserCutscene();
         else if (kind === 'bomb') this.playBombCutscene();
         else if (kind === 'resign') this.playResignCutscene();
         else if (kind === 'freeze') this.playFreezeCutscene();
         else if (kind === 'undo') this.playUndoCutscene();
+        else if (kind === 'shuffle') this.useShuffleProp();
+      },
+      setCombo: (n: number) => {
+        this.combo = n;
+        this.lastClearTime = this.time.now;
+      },
+      addEndlessCleared: (n: number) => {
+        this.advanceProgress(n);
       },
       spawnDemoSpecials: () => {
         const specs: SpecialType[] = ['laser', 'bomb', 'resign'];
