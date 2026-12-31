@@ -476,7 +476,10 @@ body {
 }
 
 .prop-capsule:disabled {
-  opacity: 0.42;
+  opacity: 0.34;
+  filter: grayscale(0.95) brightness(0.72);
+  box-shadow: none;
+  border-color: rgba(148, 163, 184, 0.14);
   cursor: not-allowed;
 }
 

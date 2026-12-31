@@ -32,6 +32,14 @@ export const AUDIO_ASSETS: Record<string, string> = {
   ice_break: 'assets/audio/ice_break.wav',
   hammer: 'assets/audio/hammer.wav',
   tick: 'assets/audio/tick.wav',
+  zap: 'assets/audio/zap.wav',
+  boost: 'assets/audio/boost.wav',
+  level_up: 'assets/audio/level_up.wav',
+  bsod: 'assets/audio/bsod.wav',
+  ding: 'assets/audio/ding.wav',
+  blast_heavy: 'assets/audio/blast_heavy.wav',
+  ice_snap: 'assets/audio/ice_snap.wav',
+  jam_thud: 'assets/audio/jam_thud.wav',
   bgm: 'assets/audio/bgm.mp3',
 
   // 36 Chinese neural TTS character voices (4 voice actors)
@@ -50,6 +58,10 @@ export const AUDIO_ASSETS: Record<string, string> = {
   voice_worker_retort1: 'assets/voice/voice_worker_retort1.mp3',
   voice_worker_retort2: 'assets/voice/voice_worker_retort2.mp3',
   voice_worker_retort3: 'assets/voice/voice_worker_retort3.mp3',
+  voice_worker_chain: 'assets/voice/voice_worker_chain.mp3',
+  voice_worker_fever: 'assets/voice/voice_worker_fever.mp3',
+  voice_worker_superfever: 'assets/voice/voice_worker_superfever.mp3',
+  voice_worker_epic: 'assets/voice/voice_worker_epic.mp3',
 
   // Boss / Client (zh-CN-YunjianNeural) - 12
   voice_boss_start: 'assets/voice/voice_boss_start.mp3',
@@ -64,6 +76,8 @@ export const AUDIO_ASSETS: Record<string, string> = {
   voice_boss_frozen: 'assets/voice/voice_boss_frozen.mp3',
   voice_boss_undo: 'assets/voice/voice_boss_undo.mp3',
   voice_client_rage: 'assets/voice/voice_client_rage.mp3',
+  voice_boss_ding_all: 'assets/voice/voice_boss_ding_all.mp3',
+  voice_client_shield: 'assets/voice/voice_client_shield.mp3',
 
   // PM (zh-CN-YunyangNeural) - 5
   voice_pm_line: 'assets/voice/voice_pm_line.mp3',

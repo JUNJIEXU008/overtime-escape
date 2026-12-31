@@ -21,6 +21,10 @@ const VOICES = [
   { file: 'voice_worker_retort1.mp3', voice: 'zh-CN-YunxiNeural', rate: '+16%', pitch: '+6Hz', text: '已读不回，明天再说！' },
   { file: 'voice_worker_retort2.mp3', voice: 'zh-CN-YunxiNeural', rate: '+16%', pitch: '+8Hz', text: '收到，但我不改！' },
   { file: 'voice_worker_retort3.mp3', voice: 'zh-CN-YunxiNeural', rate: '+16%', pitch: '+8Hz', text: '别画饼了，我要准点下班！' },
+  { file: 'voice_worker_chain.mp3', voice: 'zh-CN-YunxiNeural', rate: '+18%', pitch: '+10Hz', text: '连锁爆破，爽翻天！' },
+  { file: 'voice_worker_fever.mp3', voice: 'zh-CN-YunxiNeural', rate: '+18%', pitch: '+8Hz', text: '狂热摸鱼模式，全速开火！' },
+  { file: 'voice_worker_superfever.mp3', voice: 'zh-CN-YunxiNeural', rate: '+18%', pitch: '+10Hz', text: '紫金觉醒，谁也挡不住我下班！' },
+  { file: 'voice_worker_epic.mp3', voice: 'zh-CN-YunxiNeural', rate: '+18%', pitch: '+10Hz', text: '史诗大片消，直接清场！' },
 
   // === Boss / Client (zh-CN-YunjianNeural) - 12 lines ===
   { file: 'voice_boss_start.mp3', voice: 'zh-CN-YunjianNeural', rate: '+12%', pitch: '-4Hz', text: '今晚必须上线！' },
@@ -35,6 +39,8 @@ const VOICES = [
   { file: 'voice_boss_frozen.mp3', voice: 'zh-CN-YunjianNeural', rate: '+10%', pitch: '+2Hz', text: '好冷啊，谁批的假条！' },
   { file: 'voice_boss_undo.mp3', voice: 'zh-CN-YunjianNeural', rate: '+16%', pitch: '+0Hz', text: '喂，我的需求怎么倒回去了！' },
   { file: 'voice_client_rage.mp3', voice: 'zh-CN-YunjianNeural', rate: '+14%', pitch: '-6Hz', text: '我要五彩斑斓的黑，全部重做！' },
+  { file: 'voice_boss_ding_all.mp3', voice: 'zh-CN-YunjianNeural', rate: '+14%', pitch: '-2Hz', text: '艾特全体成员，立刻给我回复！' },
+  { file: 'voice_client_shield.mp3', voice: 'zh-CN-YunjianNeural', rate: '+12%', pitch: '-6Hz', text: '双倍终版护盾，我看你怎么破！' },
 
   // === PM (zh-CN-YunyangNeural) - 5 lines ===
   { file: 'voice_pm_line.mp3', voice: 'zh-CN-YunyangNeural', rate: '+18%', pitch: '+4Hz', text: '这需求很简单，顺手改一下！' },
