@@ -46,6 +46,7 @@ export const AUDIO_ASSETS: Record<string, string> = {
   ice_snap: 'assets/audio/ice_snap.wav',
   jam_thud: 'assets/audio/jam_thud.wav',
   bgm: 'assets/audio/bgm.mp3',
+  bgm_boss: 'assets/audio/bgm_boss.mp3',
 
   // 36 Chinese neural TTS character voices (4 voice actors)
   // Worker (zh-CN-YunxiNeural) - 14
