@@ -10,9 +10,20 @@ const ROWS = 9;
 const COMBO_WINDOW_MS = 3000;
 const IDLE_HINT_MS = 3000;
 const FREEZE_DURATION_MS = 8000;
-const SFX_MASTER_SCALE = 0.52;
-const SHORT_SFX_WINDOW_MS = 40;
+const SFX_MASTER_SCALE = 0.28;
+const SHORT_SFX_WINDOW_MS = 75;
 const SHORT_SFX_MAX_CONCURRENT = 2;
+const SINGLE_SLOT_SFX = new Set([
+  'laser',
+  'blast',
+  'resign',
+  'powerup',
+  'boost',
+  'epic_sparkle',
+  'boss_rage',
+  'freeze',
+  'ice_snap',
+]);
 
 const ALL_COLORS: TileColor[] = ['coffee', 'fish', 'leave', 'redbull'];
 const TILE_TEXTURES: Record<TileColor, string> = {
@@ -272,6 +283,7 @@ export class GameScene extends Phaser.Scene {
   private bgmRateCurrent = 1.0;
   private bgmDuckCurrent = 1.0;
   private activeVoice?: Phaser.Sound.BaseSound;
+  private activeLongSfx: Record<string, Phaser.Sound.BaseSound> = {};
   private lastSfxTime: Record<string, number> = {};
   private recentSfxTimestamps: number[] = [];
   private lastAutoVoiceTime = -9999;
@@ -620,6 +632,15 @@ export class GameScene extends Phaser.Scene {
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.stopActiveVoice();
+      for (const snd of Object.values(this.activeLongSfx)) {
+        try {
+          snd.stop();
+          snd.destroy();
+        } catch {
+          // ignore
+        }
+      }
+      this.activeLongSfx = {};
     });
 
     this.spawnTimer = this.time.addEvent({
@@ -2245,7 +2266,6 @@ export class GameScene extends Phaser.Scene {
     const px = this.printer.x;
     const py = this.printer.y - this.printer.displayHeight * 0.5;
 
-    this.playSfx('boost', 0.65, 1.1);
     this.playVoice('voice_worker_laser', true, true);
     this.dimScreen(0x031124, 0.48, 180, 180);
     this.flashScreen(0xffffff, 0.55, 45);
@@ -2296,8 +2316,8 @@ export class GameScene extends Phaser.Scene {
       onComplete: () => beamG.destroy(),
     });
 
-    // Electric rings frying boss & printer + synced electric short-circuit zap SFX!
-    this.playSfx('zap', 0.82, 1.05);
+    // Electric rings frying boss & printer + soft electric zap accent!
+    this.playSfx('zap', 0.45, 1.05);
     this.playVfxAnim('vfx_electric_ring_6x5', bx, by, { displaySize: 165, tint: 0x7dd3fc, depth: 47 });
     this.playVfxAnim('vfx_electric_ring_6x5', px, py, { displaySize: 145, tint: 0x38bdf8, depth: 47 });
 
@@ -3847,7 +3867,7 @@ export class GameScene extends Phaser.Scene {
       this.confettiEmitter.explode(18, originPos.x, originPos.y);
       this.playUndoCutscene();
     } else {
-      this.playSfx('blast', 0.9, 1.0);
+      // Bomb SFX plays once on the actual upper-stage nuke impact frame in playBombCutscene!
       this.triggerHaptic('bomb');
       this.spawnExplosionBurst(originPos.x, originPos.y, 1.15);
       this.confettiEmitter.explode(24, originPos.x, originPos.y);
@@ -3858,7 +3878,7 @@ export class GameScene extends Phaser.Scene {
       this.triggerBossBrokenStance();
     }
 
-    // Staggered multi-bomb / multi-laser chain detonations (95ms apart, ascending pitch + damped punch on bomb!)
+    // Staggered multi-bomb / multi-laser chain detonations (110ms apart, max 3 chain sounds to stay clean!)
     if (chainEvents.length > 0) {
       const totalChain = chainEvents.length + 1;
       if (totalChain >= 2) {
@@ -3867,15 +3887,16 @@ export class GameScene extends Phaser.Scene {
       }
       chainEvents.forEach((ev, idx) => {
         const step = idx + 1;
-        const rate = Math.min(1.32, 1.0 + step * 0.08);
-        this.time.delayedCall(step * 95, () => {
+        const rate = Math.min(1.24, 1.0 + step * 0.08);
+        const allowSfx = step <= 3;
+        this.time.delayedCall(step * 110, () => {
           if (this.isEnded || this.onHome) return;
           if (ev.type === 'laser') {
-            this.playSfx('laser', 0.9, rate);
+            if (allowSfx) this.playSfx('laser', 0.85, rate);
             this.spawnLaserBeam(ev.row);
           } else {
             const bp = this.cellCenter(ev.row, ev.col);
-            this.playSfx('blast', 0.9, rate);
+            if (allowSfx) this.playSfx('blast', 0.85, rate);
             this.triggerPunchShake(Math.min(4.2, 2.8 + step * 0.45), 110);
             this.spawnExplosionBurst(bp.x, bp.y, 1.05 + step * 0.08);
             this.confettiEmitter.explode(16, bp.x, bp.y);
@@ -4256,9 +4277,7 @@ export class GameScene extends Phaser.Scene {
     isHeavy: boolean,
     suppressHitSfx = false
   ): void {
-    if (!suppressHitSfx) {
-      this.playSfx('whoosh', 0.28, Phaser.Math.FloatBetween(0.98, 1.14));
-    }
+    // Ordinary clears omit whoosh to keep rapid tapping crisp & quiet (pop + light hit only)
 
     // Step 1: Fast color energy feed from board clear center into worker (90ms)
     const feedOrb = this.add
@@ -4536,7 +4555,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     if (!suppressSfx) {
-      this.playSfx('hit', 0.62, Phaser.Math.FloatBetween(0.92, 1.14));
+      this.playSfx('hit', 0.48, Phaser.Math.FloatBetween(0.94, 1.1));
     }
     const impactX = victim.sprite.x;
     const impactY = victim.sprite.y;
@@ -5859,7 +5878,27 @@ export class GameScene extends Phaser.Scene {
     try {
       if (this.cache.audio.exists(key)) {
         const scaledVol = Math.min(1, volume * SFX_MASTER_SCALE * duckMul * this.settings.sfxVolume);
-        this.sound.play(key, { volume: scaledVol, rate });
+        if (SINGLE_SLOT_SFX.has(key)) {
+          // Single-slot override: stop previous tail on the same channel so skills never pile up into noise!
+          const prev = this.activeLongSfx[key];
+          if (prev) {
+            try {
+              prev.stop();
+              prev.destroy();
+            } catch {
+              // ignore
+            }
+          }
+          const snd = this.sound.add(key, { volume: scaledVol, rate });
+          this.activeLongSfx[key] = snd;
+          snd.once(Phaser.Sound.Events.COMPLETE, () => {
+            if (this.activeLongSfx[key] === snd) delete this.activeLongSfx[key];
+            snd.destroy();
+          });
+          snd.play();
+        } else {
+          this.sound.play(key, { volume: scaledVol, rate });
+        }
       }
     } catch {
       // Ignore autoplay lock before gesture
