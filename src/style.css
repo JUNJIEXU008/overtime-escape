@@ -183,16 +183,125 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+}
+
+.hud-clock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+  color: #fef3c7;
+  background: rgba(245, 158, 11, 0.24);
+  border: 1px solid rgba(251, 191, 36, 0.52);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.hud-clock.phase-2 {
+  color: #fed7aa;
+  background: rgba(249, 115, 22, 0.28);
+  border-color: rgba(251, 146, 60, 0.65);
+}
+
+.hud-clock.phase-3 {
+  color: #fecdd3;
+  background: rgba(225, 29, 72, 0.34);
+  border-color: rgba(251, 113, 133, 0.78);
+  box-shadow: 0 0 8px rgba(244, 63, 94, 0.45);
 }
 
 .stage-title {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 800;
   color: #fef3c7;
   white-space: nowrap;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.2px;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+/* Endless Buff 3-Choose-1 Glass Modal */
+.buff-card {
+  max-width: 340px;
+  padding: 18px 16px;
+}
+
+.buff-cycle-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 11px;
+  border-radius: 999px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fef08a;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.38), rgba(245, 158, 11, 0.34));
+  border: 1px solid rgba(253, 224, 71, 0.55);
+}
+
+.buff-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+  margin-top: 10px;
+}
+
+.buff-opt-btn {
+  width: 100%;
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.05) 100%);
+  color: #f8fafc;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.buff-opt-btn:hover,
+.buff-opt-btn:active {
+  transform: scale(0.98);
+  border-color: rgba(253, 224, 71, 0.85);
+  background: linear-gradient(180deg, rgba(251, 191, 36, 0.24) 0%, rgba(168, 85, 247, 0.18) 100%);
+}
+
+.buff-opt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.buff-opt-name {
+  font-size: 13px;
+  font-weight: 900;
+  color: #fef08a;
+}
+
+.buff-opt-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.24);
+  border: 1px solid rgba(125, 211, 252, 0.5);
+  color: #e0f2fe;
+}
+
+.buff-opt-desc {
+  font-size: 11px;
+  line-height: 1.35;
+  color: #cbd5e1;
 }
 
 .progress-wrap {

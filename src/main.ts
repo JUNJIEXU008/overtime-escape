@@ -3,12 +3,19 @@ import './style.css';
 import { GameScene } from './game/GameScene';
 import { STAGES } from './game/stages';
 import { getTotalStars, loadSave, writeSave } from './game/storage';
-import type { ComboUiState, GameEndStats, HudState, LayoutMetrics } from './game/types';
+import type {
+  ComboUiState,
+  EndlessBuffOption,
+  GameEndStats,
+  HudState,
+  LayoutMetrics,
+} from './game/types';
 
 // HUD & Controls
 const stageTrack = document.getElementById('stage-track') as HTMLDivElement;
 const endlessBadge = document.getElementById('endless-badge') as HTMLDivElement;
 const hudBestEndless = document.getElementById('hud-best-endless') as HTMLSpanElement;
+const hudClockEl = document.getElementById('hud-clock') as HTMLSpanElement;
 const stageTitleEl = document.getElementById('stage-title') as HTMLSpanElement;
 const progressFill = document.getElementById('progress-fill') as HTMLDivElement;
 const progressLabel = document.getElementById('progress-label') as HTMLSpanElement;
@@ -69,6 +76,12 @@ const valSfx = document.getElementById('val-sfx') as HTMLSpanElement;
 const toggleVoice = document.getElementById('toggle-voice') as HTMLButtonElement;
 const toggleHaptics = document.getElementById('toggle-haptics') as HTMLButtonElement;
 const toggleShake = document.getElementById('toggle-shake') as HTMLButtonElement;
+
+// Endless Buff 3-Choose-1 Modal
+const modalBuff = document.getElementById('modal-buff') as HTMLDivElement;
+const buffCyclePill = document.getElementById('buff-cycle-pill') as HTMLDivElement;
+const buffPropBonus = document.getElementById('buff-prop-bonus') as HTMLParagraphElement;
+const buffGrid = document.getElementById('buff-grid') as HTMLDivElement;
 
 // Pause / Win / Lose Modals
 const modalPause = document.getElementById('modal-pause') as HTMLDivElement;
@@ -177,22 +190,34 @@ function renderHud(state: HudState): void {
   });
 
   stageTitleEl.textContent = state.stageTitle;
+  hudClockEl.textContent = state.clockLabel;
+  hudClockEl.classList.remove('phase-1', 'phase-2', 'phase-3');
+  hudClockEl.classList.add(`phase-${state.clockPhase}`);
 
   if (state.mode === 'endless') {
     progressFill.classList.remove('boss-hp');
     progressFill.style.width = '100%';
-    progressLabel.textContent = `无尽摸鱼 · 已驳回 ${state.cleared} 份`;
+    progressLabel.textContent = state.subGoalLabel
+      ? `已驳回 ${state.cleared} · ${state.subGoalLabel}`
+      : `无尽摸鱼 · 已驳回 ${state.cleared} 份`;
   } else if (state.isBoss) {
     const hpLeft = Math.max(0, state.target - state.cleared);
     const pct = Math.max(0, Math.min(100, (hpLeft / Math.max(1, state.target)) * 100));
     progressFill.classList.add('boss-hp');
     progressFill.style.width = `${pct.toFixed(1)}%`;
-    progressLabel.textContent = `甲方爸爸 HP: ${hpLeft}/${state.target}`;
+    const tag = state.bossShieldActive
+      ? '护盾减伤70%'
+      : state.bossWeakActive
+        ? '破防×2暴击!'
+        : `P${state.bossPhase}`;
+    progressLabel.textContent = `HP ${hpLeft}/${state.target} · ${tag}`;
   } else {
     progressFill.classList.remove('boss-hp');
     const pct = Math.min(100, (state.cleared / Math.max(1, state.target)) * 100);
     progressFill.style.width = `${pct.toFixed(1)}%`;
-    progressLabel.textContent = `消除${state.target}份需求: ${state.cleared}/${state.target}`;
+    progressLabel.textContent = state.subGoalLabel
+      ? `${state.cleared}/${state.target} · ${state.subGoalLabel}`
+      : `驳回需求: ${state.cleared}/${state.target}`;
   }
 
   countBomb.textContent = `×${state.bombCount}`;
@@ -311,6 +336,36 @@ function persistBestEndlessThrottled(best: number): void {
   }
 }
 
+function renderEndlessBuffModal(
+  weekDayLabel: string,
+  propGranted: string,
+  options: EndlessBuffOption[]
+): void {
+  buffCyclePill.textContent = weekDayLabel;
+  buffPropBonus.textContent = `周目补给：已获得 ${propGranted}！请选择 1 项本局永久强化`;
+  buffGrid.innerHTML = '';
+  for (const opt of options) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'buff-opt-btn';
+    btn.dataset.buffId = opt.id;
+    btn.innerHTML = `
+      <div class="buff-opt-head">
+        <span class="buff-opt-name">${opt.name}</span>
+        <span class="buff-opt-tag">${opt.tag}</span>
+      </div>
+      <div class="buff-opt-desc">${opt.desc}</div>
+    `;
+    btn.addEventListener('click', () => {
+      gameScene.playUiSfx('ui_confirm');
+      modalBuff.classList.add('hidden');
+      gameScene.applyEndlessBuff(opt.id);
+    });
+    buffGrid.appendChild(btn);
+  }
+  modalBuff.classList.remove('hidden');
+}
+
 gameScene.setCallbacks({
   onHudUpdate: renderHud,
   onComboUpdate: renderCombo,
@@ -320,6 +375,7 @@ gameScene.setCallbacks({
   onToast: showToast,
   onGameEnd: renderEndModal,
   onEndlessRecordUpdate: persistBestEndlessThrottled,
+  onEndlessBuffPrompt: renderEndlessBuffModal,
 });
 
 const phaserRoot = document.getElementById('phaser-root') as HTMLDivElement;
@@ -417,6 +473,7 @@ function hideAllModals(): void {
   modalPause.classList.add('hidden');
   modalStages.classList.add('hidden');
   modalSettings.classList.add('hidden');
+  modalBuff.classList.add('hidden');
   gameScene.setSettingsOpen(false);
 }
 

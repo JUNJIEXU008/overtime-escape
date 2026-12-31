@@ -3,7 +3,14 @@ import { AUDIO_ASSETS } from './audioAssets';
 import { getStageConfig, type StageConfig } from './stages';
 import { DEFAULT_SETTINGS, type UserSettings } from './storage';
 import { createProceduralParticleTextures } from './textures';
-import type { GameCallbacks, LockType, SpecialType, TileColor } from './types';
+import type {
+  EndlessBuffId,
+  EndlessBuffOption,
+  GameCallbacks,
+  LockType,
+  SpecialType,
+  TileColor,
+} from './types';
 
 const COLS = 9;
 const ROWS = 9;
@@ -37,6 +44,18 @@ const TILE_TINTS: Record<TileColor, number> = {
   fish: 0x0ea5e9,    // 电光蓝
   leave: 0x10b981,   // 翡翠绿
   redbull: 0xef4444, // 炽烈红
+};
+const COLOR_LABELS: Record<TileColor, string> = {
+  coffee: '咖啡',
+  fish: '摸鱼',
+  leave: '假条',
+  redbull: '红牛',
+};
+const COLOR_BADGE_BG: Record<TileColor, string> = {
+  coffee: '#b45309',
+  fish: '#0369a1',
+  leave: '#047857',
+  redbull: '#b91c1c',
 };
 const SPECIAL_SPRITES: Record<Exclude<SpecialType, 'none'>, string> = {
   laser: 'special_laser',
@@ -76,15 +95,27 @@ const VFX_SHEETS: readonly VfxSheetDef[] = [
 ];
 
 const ENDLESS_BOSS_ROTATION: Array<{
+  day: string;
   sprite: 'boss' | 'boss_pm' | 'boss_hr' | 'boss_client';
+  atmosphere: 'ding' | 'bsod' | 'deadline' | 'boss';
   title: string;
   quote: string;
   voice: string;
 }> = [
-  { sprite: 'boss', title: '加班老板', quote: '今晚全员通宵赶工！', voice: 'voice_boss_angry1' },
-  { sprite: 'boss_pm', title: '产品经理', quote: '临时插个急单，对齐下颗粒度！', voice: 'voice_pm_rush' },
-  { sprite: 'boss_hr', title: '画饼HR', quote: '加班强度升级，年底给你画大饼！', voice: 'voice_hr_deadline' },
-  { sprite: 'boss_client', title: '甲方爸爸', quote: '我要五彩斑斓的黑，马上改！', voice: 'voice_client_rage' },
+  { day: '周一', sprite: 'boss', atmosphere: 'ding', title: '加班老板(红点)', quote: '周一早会，未读红点全员清掉！', voice: 'voice_boss_angry1' },
+  { day: '周二', sprite: 'boss_pm', atmosphere: 'bsod', title: '产品经理(蓝屏)', quote: '周二系统蓝屏，临时插个急单！', voice: 'voice_pm_rush' },
+  { day: '周三', sprite: 'boss_hr', atmosphere: 'deadline', title: '画饼HR(死线)', quote: '周三死线冲刺，年底给你画大饼！', voice: 'voice_hr_deadline' },
+  { day: '周四', sprite: 'boss_client', atmosphere: 'boss', title: '甲方爸爸(巨箱)', quote: '周四终版巨箱，我要五彩斑斓的黑！', voice: 'voice_client_rage' },
+  { day: '周五', sprite: 'boss_client', atmosphere: 'boss', title: '全员大乱斗', quote: '周五通宵决战，全员机制齐发！', voice: 'voice_client_shield' },
+];
+
+const ENDLESS_BUFF_POOL: readonly EndlessBuffOption[] = [
+  { id: 'double_espresso', name: '双倍浓缩', desc: '咖啡消除充能+80%，更快触发6秒摸鱼暴走', tag: '暴走充能' },
+  { id: 'read_no_reply', name: '已读不回', desc: '需求山推进推力降低18%，工位更稳固', tag: '防推稳盘' },
+  { id: 'paid_poop', name: '带薪拉屎', desc: '每次消除额外向右拉回安全区+8px', tag: '回撤续航' },
+  { id: 'rectify_office', name: '整顿职场', desc: '所有攻击溅射半径+25%，多炸1个需求', tag: '范围爆破' },
+  { id: 'turbo_charge', name: '极速充能', desc: '4连消即可合成激光，特殊块更频发', tag: '技能狂潮' },
+  { id: 'anti_roll_rebound', name: '防卷反震', desc: '额外解锁1次「绝地拍桌」保命机会', tag: '保命反杀' },
 ];
 
 const WORKER_RETORTS: Array<{ text: string; voice: string }> = [
@@ -120,7 +151,7 @@ interface BoardTile {
   lockSprite?: Phaser.GameObjects.Image;
 }
 
-type DemandKind = 'normal' | 'pancake' | 'deadline' | 'mega';
+type DemandKind = 'normal' | 'pancake' | 'deadline' | 'mega' | 'airdrop';
 
 interface DemandBody {
   sprite: Phaser.Physics.Matter.Image;
@@ -132,6 +163,7 @@ interface DemandBody {
   badge?: Phaser.GameObjects.Text;
   deadlineEnd?: number;
   lastTickSec?: number;
+  deadlineColor?: TileColor;
 }
 
 export class GameScene extends Phaser.Scene {
@@ -190,6 +222,25 @@ export class GameScene extends Phaser.Scene {
   private bossBrokenUntil = 0;
   private workerCrying = false;
   private bossPhase2 = false;
+  private bossPhase: 1 | 2 | 3 = 1;
+  private bossWeakUntil = 0;
+  private nextRageBombTime = 0;
+  private subGoalProgress = 0;
+  private unreadStreakCounter = 0;
+  private nextAirdropTime = 0;
+  private stage1SprintTriggered = false;
+  private feverGauge = 0;
+  private feverRampageUntil = 0;
+  private deskSlamUsed = false;
+  private buffModalPaused = false;
+  private endlessBuffs: Record<EndlessBuffId, number> = {
+    double_espresso: 0,
+    read_no_reply: 0,
+    paid_poop: 0,
+    rectify_office: 0,
+    turbo_charge: 0,
+    anti_roll_rebound: 0,
+  };
   private nextDingEventTime = 0;
   private nextBsodEventTime = 0;
   private endlessTier = 0;
@@ -567,26 +618,45 @@ export class GameScene extends Phaser.Scene {
     this.nextChainSkillTime = 0;
     this.nextHammerSkillTime = 0;
     this.bossSkillToggle = false;
-    this.nextDingEventTime = this.stageCfg.id === 2 ? this.time.now + 6000 : 0;
-    this.nextBsodEventTime = this.stageCfg.id === 3 ? this.time.now + 8000 : 0;
+    this.nextDingEventTime = this.stageCfg.id === 2 ? this.time.now + 7000 : 0;
+    this.nextBsodEventTime = this.stageCfg.id === 3 ? this.time.now + 9000 : 0;
+    this.nextAirdropTime = this.stageCfg.id === 1 ? this.time.now + 11000 : 0;
     this.bossSkillIntervalMs =
       this.stageCfg.id === 2
-        ? 6000
+        ? 7000
         : this.stageCfg.id === 3
-          ? 8000
+          ? 9000
           : this.stageCfg.id === 4
             ? 5000
             : this.stageCfg.isBoss
-              ? 6500
+              ? 7000
               : 0;
-    this.nextBossSkillTime = this.stageCfg.isBoss ? this.time.now + 6500 : 0;
+    this.nextBossSkillTime = this.stageCfg.isBoss ? this.time.now + 7000 : 0;
     this.hammerWarnActive = false;
     this.bossBrokenUntil = 0;
     this.workerCrying = false;
     this.bossPhase2 = false;
+    this.bossPhase = 1;
+    this.bossWeakUntil = 0;
+    this.nextRageBombTime = 0;
+    this.subGoalProgress = 0;
+    this.unreadStreakCounter = 0;
+    this.stage1SprintTriggered = false;
+    this.feverGauge = 0;
+    this.feverRampageUntil = 0;
+    this.deskSlamUsed = false;
+    this.buffModalPaused = false;
+    this.endlessBuffs = {
+      double_espresso: 0,
+      read_no_reply: 0,
+      paid_poop: 0,
+      rectify_office: 0,
+      turbo_charge: 0,
+      anti_roll_rebound: 0,
+    };
     this.endlessTier = 0;
     this.endlessNewRecordReached = false;
-    this.nextEndlessEventTime = this.stageCfg.mode === 'endless' ? this.time.now + 16000 : 0;
+    this.nextEndlessEventTime = this.stageCfg.mode === 'endless' ? this.time.now + 14000 : 0;
     this.fever10Played = false;
     this.fever50Played = false;
     this.bigGroupTiles = [];
@@ -962,25 +1032,7 @@ export class GameScene extends Phaser.Scene {
     this.stageMaskG.fillRect(0, this.stageTop, this.viewW, this.stageH);
 
     // Per-stage atmosphere lighting
-    this.warmOverlay.clear();
-    switch (this.stageCfg.atmosphere) {
-      case 'bsod':
-        this.warmOverlay.fillGradientStyle(0x0ea5e9, 0x2563eb, 0x0f172a, 0x1e3a8a, 0.24, 0.26, 0.36, 0.36);
-        break;
-      case 'deadline':
-        this.warmOverlay.fillGradientStyle(0xf97316, 0xdc2626, 0x450a0a, 0x1c1917, 0.24, 0.26, 0.36, 0.36);
-        break;
-      case 'boss':
-        this.warmOverlay.fillGradientStyle(0x9333ea, 0xe11d48, 0x3b0764, 0x1e1b4b, 0.3, 0.32, 0.42, 0.42);
-        break;
-      case 'ding':
-        this.warmOverlay.fillGradientStyle(0x38bdf8, 0xfbbf24, 0x1e293b, 0x1e1b2e, 0.14, 0.14, 0.3, 0.3);
-        break;
-      default:
-        this.warmOverlay.fillGradientStyle(0xfff1d0, 0xfff1d0, 0x1e1b2e, 0x1e1b2e, 0.1, 0.1, 0.28, 0.28);
-        break;
-    }
-    this.warmOverlay.fillRect(0, this.stageTop, this.viewW, this.stageH);
+    this.applyAtmosphereOverlay(this.stageCfg.atmosphere);
 
     this.bossAlertOverlay.clear();
     if (this.stageCfg.isBoss) {
@@ -1142,6 +1194,28 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private applyAtmosphereOverlay(atm: StageConfig['atmosphere']): void {
+    this.warmOverlay.clear();
+    switch (atm) {
+      case 'bsod':
+        this.warmOverlay.fillGradientStyle(0x0ea5e9, 0x2563eb, 0x0f172a, 0x1e3a8a, 0.26, 0.28, 0.38, 0.38);
+        break;
+      case 'deadline':
+        this.warmOverlay.fillGradientStyle(0xf97316, 0xdc2626, 0x450a0a, 0x1c1917, 0.26, 0.28, 0.38, 0.38);
+        break;
+      case 'boss':
+        this.warmOverlay.fillGradientStyle(0x9333ea, 0xe11d48, 0x3b0764, 0x1e1b4b, 0.32, 0.34, 0.44, 0.44);
+        break;
+      case 'ding':
+        this.warmOverlay.fillGradientStyle(0xf43f5e, 0xfbbf24, 0x2b1224, 0x1e1b2e, 0.2, 0.16, 0.34, 0.32);
+        break;
+      default:
+        this.warmOverlay.fillGradientStyle(0xfef08a, 0xfbbf24, 0x1e1b2e, 0x1e1b2e, 0.16, 0.14, 0.26, 0.26);
+        break;
+    }
+    this.warmOverlay.fillRect(0, this.stageTop, this.viewW, this.stageH);
+  }
+
   private getCompactDemandSize(): number {
     return Math.max(22, Math.min(26, Math.round(this.stageH * 0.122)));
   }
@@ -1277,8 +1351,30 @@ export class GameScene extends Phaser.Scene {
     let badge: Phaser.GameObjects.Text | undefined;
     let deadlineEnd: number | undefined;
     let lastTickSec: number | undefined;
+    let deadlineColor: TileColor | undefined;
 
-    if (kind === 'pancake') {
+    if (kind === 'airdrop') {
+      glow = this.add
+        .image(x, y, 'pt_glow')
+        .setScale((targetSize * 2.2) / 128)
+        .setTint(0xfbbf24)
+        .setAlpha(0.85)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(12.5);
+      img.setTint(0xfffbeb);
+      badge = this.add
+        .text(x, y - targetSize * 0.6, '冰美式空投', {
+          fontSize: '9px',
+          fontStyle: 'bold',
+          color: '#451a03',
+          backgroundColor: '#fde047',
+          padding: { x: 4, y: 1 },
+          fontFamily: '-apple-system, PingFang SC, Microsoft YaHei, sans-serif',
+          resolution: this.dpr,
+        })
+        .setOrigin(0.5)
+        .setDepth(17);
+    } else if (kind === 'pancake') {
       glow = this.add
         .image(x, y, 'pt_glow')
         .setScale((targetSize * 1.8) / 128)
@@ -1301,19 +1397,20 @@ export class GameScene extends Phaser.Scene {
     } else if (kind === 'deadline') {
       deadlineEnd = this.time.now + 5200;
       lastTickSec = 5;
+      deadlineColor = Phaser.Utils.Array.GetRandom(this.getActiveColors());
       glow = this.add
         .image(x, y, 'pt_glow')
-        .setScale((targetSize * 1.8) / 128)
-        .setTint(0xef4444)
-        .setAlpha(0.68)
+        .setScale((targetSize * 1.95) / 128)
+        .setTint(TILE_TINTS[deadlineColor])
+        .setAlpha(0.78)
         .setBlendMode(Phaser.BlendModes.ADD)
         .setDepth(12.5);
       badge = this.add
-        .text(x, y - targetSize * 0.58, '5s', {
+        .text(x, y - targetSize * 0.58, `${COLOR_LABELS[deadlineColor]}5s`, {
           fontSize: '10px',
           fontStyle: 'bold',
           color: '#ffffff',
-          backgroundColor: '#dc2626',
+          backgroundColor: COLOR_BADGE_BG[deadlineColor],
           padding: { x: 4, y: 1 },
           fontFamily: '-apple-system, PingFang SC, Microsoft YaHei, sans-serif',
           resolution: this.dpr,
@@ -1321,7 +1418,7 @@ export class GameScene extends Phaser.Scene {
         .setOrigin(0.5)
         .setDepth(17);
     } else if (kind === 'mega') {
-      const isPhase2Gold = this.stageCfg.isBoss && this.bossPhase2;
+      const isPhase2Gold = this.stageCfg.isBoss && this.bossPhase >= 2;
       glow = this.add
         .image(x, y, 'pt_glow')
         .setScale((targetSize * (isPhase2Gold ? 2.35 : 2.0)) / 128)
@@ -1333,7 +1430,7 @@ export class GameScene extends Phaser.Scene {
         img.setTint(0xfffbeb);
       }
       badge = this.add
-        .text(x, y - targetSize * 0.58, isPhase2Gold ? '金边终版PRO' : '6连击碎', {
+        .text(x, y - targetSize * 0.58, isPhase2Gold ? '护盾巨箱' : '8连/技能碎', {
           fontSize: '9px',
           fontStyle: 'bold',
           color: isPhase2Gold ? '#451a03' : '#fef08a',
@@ -1356,6 +1453,7 @@ export class GameScene extends Phaser.Scene {
       badge,
       deadlineEnd,
       lastTickSec,
+      deadlineColor,
     };
     this.demands.push(rec);
     return rec;
@@ -1363,7 +1461,13 @@ export class GameScene extends Phaser.Scene {
 
   private onSpawnTick(): void {
     if (!this.isStarted || this.isEffectivelyPaused() || this.isEnded || this.hitstopActive) return;
-    if (this.time.now < this.freezeEndTime || this.time.now < this.printerJamUntil) return;
+    if (
+      this.time.now < this.freezeEndTime ||
+      this.time.now < this.printerJamUntil ||
+      this.time.now < this.feverRampageUntil
+    ) {
+      return;
+    }
 
     this.spawnDemandFromPrinter();
 
@@ -1502,10 +1606,10 @@ export class GameScene extends Phaser.Scene {
     if (candidates.length === 0) return;
 
     Phaser.Utils.Array.Shuffle(candidates);
-    const count = Math.min(4, candidates.length);
+    const count = Math.min(3, candidates.length);
     this.playSfx('hammer', 0.58, 1.35);
-    this.spawnSpeechBubble(this.bossBaseX, this.bossBaseY - this.boss.displayHeight - 10, '锁死4格需求！不准动！', 'angry', 'boss');
-    this.spawnComicPopup(this.viewW / 2, this.boardY + 26, '甲方铁链锁盘 ×4！', '#fda4af');
+    this.spawnSpeechBubble(this.bossBaseX, this.bossBaseY - this.boss.displayHeight - 10, '锁死3格需求！不准动！', 'angry', 'boss');
+    this.spawnComicPopup(this.viewW / 2, this.boardY + 26, '甲方铁链锁盘 ×3！', '#fda4af');
 
     for (let i = 0; i < count; i++) {
       const tile = candidates[i];
@@ -1614,7 +1718,7 @@ export class GameScene extends Phaser.Scene {
       this.hammerWarnActive = false;
       if (this.isEnded || this.onHome) return;
       dropHammerAt(strikeX, false);
-      if (this.bossPhase2) {
+      if (this.bossPhase >= 3) {
         this.time.delayedCall(520, () => {
           dropHammerAt(Math.round(this.viewW * 0.56), true);
         });
@@ -1623,15 +1727,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   private enterBossPhase2(): void {
-    if (this.bossPhase2 || !this.stageCfg.isBoss || this.isEnded) return;
+    if (this.bossPhase >= 2 || !this.stageCfg.isBoss || this.isEnded) return;
+    this.bossPhase = 2;
     this.bossPhase2 = true;
     this.bossAlertOverlay.clear();
-    this.bossAlertOverlay.fillGradientStyle(0xdc2626, 0x991b1b, 0xdc2626, 0x991b1b, 0.42, 0.42, 0.08, 0.08);
+    this.bossAlertOverlay.fillGradientStyle(0xf59e0b, 0x9333ea, 0xf59e0b, 0x9333ea, 0.36, 0.36, 0.06, 0.06);
     this.bossAlertOverlay.fillRect(0, this.stageTop, this.viewW, this.stageH);
-    this.bossAlertOverlay.lineStyle(3, 0xef4444, 0.92);
+    this.bossAlertOverlay.lineStyle(3, 0xfbbf24, 0.9);
     this.bossAlertOverlay.strokeRect(1.5, this.stageTop + 1.5, this.viewW - 3, this.stageH - 3);
 
-    this.playSfx('alarm', 0.72, 1.35);
+    this.playSfx('alarm', 0.72, 1.3);
     this.playSfx('boss_rage', 0.88, 1.0);
     this.playVoice('voice_client_rage', true, true);
     this.flashScreen(0xffffff, 0.55, 45);
@@ -1639,13 +1744,13 @@ export class GameScene extends Phaser.Scene {
     this.playVfxAnim('vfx_fire_ring_6x5', this.bossBaseX, this.bossBaseY - this.boss.displayHeight * 0.5, {
       displaySize: 190,
       tint: 0xf97316,
-      depth: 45,
+      depth: 34,
     });
-    this.spawnComicPopup(this.viewW / 2, this.stageTop + this.stageH * 0.45, '甲方红温！双巨箱护盾！', '#fca5a5');
+    this.spawnBigBanner('P2 · 终版双巨箱护盾！', '#fde047', '#581c87', 24);
     this.spawnSpeechBubble(
       this.bossBaseX,
       this.bossBaseY - this.boss.displayHeight - 10,
-      '我要五彩斑斓的黑，双巨箱护盾！',
+      '双巨箱护盾减伤70%！我看你怎么破！',
       'angry',
       'boss'
     );
@@ -1676,6 +1781,59 @@ export class GameScene extends Phaser.Scene {
         this.playVoice('voice_client_shield', false);
       }
     });
+  }
+
+  private enterBossPhase3(): void {
+    if (this.bossPhase >= 3 || !this.stageCfg.isBoss || this.isEnded) return;
+    this.bossPhase = 3;
+    this.nextRageBombTime = this.time.now + 4500;
+    this.bossAlertOverlay.clear();
+    this.bossAlertOverlay.fillGradientStyle(0xdc2626, 0x991b1b, 0xdc2626, 0x991b1b, 0.44, 0.44, 0.1, 0.1);
+    this.bossAlertOverlay.fillRect(0, this.stageTop, this.viewW, this.stageH);
+    this.bossAlertOverlay.lineStyle(3, 0xef4444, 0.95);
+    this.bossAlertOverlay.strokeRect(1.5, this.stageTop + 1.5, this.viewW - 3, this.stageH - 3);
+
+    this.playSfx('boss_rage', 0.92, 1.08);
+    this.playVoice('voice_client_rage', true, true);
+    this.flashScreen(0xffffff, 0.58, 45);
+    this.triggerPunchShake(4.0, 125);
+    this.playVfxAnim('vfx_fire_ring_6x5', this.bossBaseX, this.bossBaseY - this.boss.displayHeight * 0.5, {
+      displaySize: 210,
+      tint: 0xef4444,
+      depth: 34,
+    });
+    this.spawnBigBanner('P3 · 最终通牒！怒气炸弹就绪！', '#fecaca', '#7f1d1d', 22);
+    this.spawnFreeSpecialOnBoard('bomb', '打工人怒气炸弹！');
+  }
+
+  private spawnStage1Airdrop(): void {
+    if (this.isEnded || this.onHome) return;
+    const x = Math.min(this.viewW - 30, this.mezzW + 34);
+    this.createDemandBody(x, this.stageTop + 26, 36, 'obs_mega_crate', 'airdrop', -0.4, 1.2, true);
+    this.playSfx('powerup', 0.72, 1.08);
+    this.spawnComicPopup(x, this.stageTop + 44, '冰美式空投箱！打爆续命！', '#fde047');
+  }
+
+  private spawnFreeSpecialOnBoard(special: Exclude<SpecialType, 'none'>, banner?: string): boolean {
+    const candidates: BoardTile[] = [];
+    for (let r = 1; r < ROWS - 1; r++) {
+      for (let c = 1; c < COLS - 1; c++) {
+        const t = this.grid[r]?.[c];
+        if (t && t.special === 'none' && t.lockType === 'none') candidates.push(t);
+      }
+    }
+    if (candidates.length === 0) return false;
+    const pick = Phaser.Utils.Array.GetRandom(candidates);
+    const { row, col, color } = pick;
+    pick.container.destroy();
+    const nt = this.createTile(row, col, color, special);
+    nt.container.setScale(0.2);
+    this.grid[row][col] = nt;
+    this.tweens.add({ targets: nt.container, scale: 1, duration: 220, ease: 'Back.easeOut' });
+    const pos = this.cellCenter(row, col);
+    this.spawnRing(pos.x, pos.y, 0xfde047, 1.2);
+    if (banner) this.spawnComicPopup(pos.x, pos.y - 18, banner, '#fef08a');
+    return true;
   }
 
   private lockRandomBoardCells(lockType: Exclude<LockType, 'none'>, count: number): number {
@@ -2853,7 +3011,7 @@ export class GameScene extends Phaser.Scene {
 
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
-        const color = Phaser.Utils.Array.GetRandom(palette);
+        const color = this.pickClusteredColor(r, c, palette);
         const tile = this.createTile(r, c, color, 'none', this.boardY - (ROWS - r) * 18);
         this.grid[r][c] = tile;
         const targetPos = this.cellCenter(r, c);
@@ -2880,6 +3038,14 @@ export class GameScene extends Phaser.Scene {
     // Seed Stage 2 unread locks or Stage 3 BSOD 2-HP ice locks
     if (this.stageCfg.unreadLockCount > 0) {
       this.seedInitialLocks('unread', this.stageCfg.unreadLockCount);
+    } else if (this.stageCfg.id === 3) {
+      // Stage 3 signature opening: center 3x3 BSOD frozen core!
+      for (let r = 3; r <= 5; r++) {
+        for (let c = 3; c <= 5; c++) {
+          const t = this.grid[r]?.[c];
+          if (t) this.applyTileLock(t, 'ice');
+        }
+      }
     } else if (this.stageCfg.iceLockCount > 0) {
       this.seedInitialLocks('ice', this.stageCfg.iceLockCount);
     }
@@ -3015,6 +3181,26 @@ export class GameScene extends Phaser.Scene {
     this.resizeTileVisual(tile);
   }
 
+  private pickClusteredColor(r: number, c: number, palette: TileColor[]): TileColor {
+    if (this.stageCfg.clusterBias > 0 && Math.random() < this.stageCfg.clusterBias) {
+      const left = c > 0 ? this.grid[r]?.[c - 1] : null;
+      const up = r > 0 ? this.grid[r - 1]?.[c] : null;
+      const ref = left && up ? (Math.random() < 0.5 ? left : up) : left || up;
+      if (ref && palette.includes(ref.color)) return ref.color;
+    }
+    return Phaser.Utils.Array.GetRandom(palette);
+  }
+
+  private countBoardLocks(lockType: Exclude<LockType, 'none'>): number {
+    let n = 0;
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (this.grid[r]?.[c]?.lockType === lockType) n++;
+      }
+    }
+    return n;
+  }
+
   private damageAdjacentLocks(clearedTiles: BoardTile[]): void {
     const hitSet = new Set<BoardTile>();
     const dirs = [
@@ -3033,12 +3219,13 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    for (const t of hitSet) {
+    const shatteredIceCells: BoardTile[] = [];
+    const damageOneLock = (t: BoardTile, isSplash: boolean): void => {
+      if (t.lockType === 'none') return;
       const pos = this.cellCenter(t.row, t.col);
       t.lockHp--;
       if (t.lockHp > 0) {
-        // 2-HP Ice lock cracked!
-        this.playSfx('ice_break', 0.55, 1.18);
+        if (!isSplash) this.playSfx('ice_break', 0.55, 1.18);
         t.lockSprite?.setAlpha(0.54);
         this.shardEmitter.setParticleTint(0xbae6fd);
         this.shardEmitter.explode(6, pos.x, pos.y);
@@ -3051,6 +3238,10 @@ export class GameScene extends Phaser.Scene {
         if (prev === 'ice') {
           this.playSfx('ice_break', 0.78, 0.96);
           this.spawnIceBreakBurst(pos.x, pos.y);
+          shatteredIceCells.push(t);
+          if (this.stageCfg.subGoalKind === 'ice') {
+            this.subGoalProgress++;
+          }
         } else if (prev === 'chain') {
           this.playSfx('unlock', 0.72, 0.96);
           this.sparkEmitter.setParticleTint(0xfbbf24);
@@ -3059,7 +3250,47 @@ export class GameScene extends Phaser.Scene {
           this.playSfx('unlock', 0.72, 1.06);
           this.sparkEmitter.setParticleTint(0xf87171);
           this.sparkEmitter.explode(8, pos.x, pos.y);
+          if (this.stageCfg.subGoalKind === 'unread') {
+            this.subGoalProgress++;
+            this.unreadStreakCounter++;
+            if (this.unreadStreakCounter >= 3) {
+              this.unreadStreakCounter = 0;
+              // Stage 2 counterattack: Mute Group 4s + free laser on board!
+              this.printerJamUntil = Math.max(this.printerJamUntil, this.time.now + 4000);
+              this.playSfx('powerup', 0.8, 1.08);
+              this.spawnBigBanner('群聊免打扰4秒！天降激光！', '#a7f3d0', '#065f46', 20);
+              this.spawnFreeSpecialOnBoard('laser');
+            }
+          }
         }
+      }
+    };
+
+    for (const t of hitSet) damageOneLock(t, false);
+
+    // Stage 3 signature counterattack: shattered ice splashes 1 damage to orthogonal ice neighbors!
+    if (shatteredIceCells.length > 0) {
+      for (const ic of shatteredIceCells) {
+        for (const [dr, dc] of dirs) {
+          const nr = ic.row + dr;
+          const nc = ic.col + dc;
+          const nb = this.grid[nr]?.[nc];
+          if (nb && nb.lockType === 'ice') {
+            damageOneLock(nb, true);
+          }
+        }
+      }
+      // If all ice on board is cleared -> System Reboot Success! Stun PM 2.5s + wipe half of demands!
+      if (this.stageCfg.id === 3 && this.countBoardLocks('ice') === 0) {
+        this.printerJamUntil = Math.max(this.printerJamUntil, this.time.now + 2500);
+        this.playSfx('zap', 0.72, 1.15);
+        this.spawnBigBanner('系统重启成功！清屏反杀！', '#bae6fd', '#0c4a6e', 22);
+        const alive = this.demands.filter((d) => !d.dying && d.sprite.active);
+        const wipeCount = Math.ceil(alive.length * 0.5);
+        for (let i = 0; i < wipeCount; i++) {
+          this.destroyDemandWithJuice(alive[i]);
+        }
+        this.queueWorkerSlideRight(42);
       }
     }
   }
@@ -3133,7 +3364,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private isEffectivelyPaused(): boolean {
-    return this.isPaused || this.settingsPaused;
+    return this.isPaused || this.settingsPaused || this.buffModalPaused;
   }
 
   private bindInput(): void {
@@ -3447,6 +3678,15 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
+    // Engine 1: Adjacent Special Combo Fusion!
+    if (tile.special !== 'none') {
+      const partner = this.findAdjacentSpecial(row, col);
+      if (partner) {
+        this.executeSpecialFusion(tile, partner);
+        return;
+      }
+    }
+
     if (tile.special === 'laser') {
       const targets = this.collectRowTiles(row);
       this.executeBlastClear(targets, row, col, 'laser', '摸鱼激光！');
@@ -3470,6 +3710,143 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.executeNormalClear(group, row, col);
+  }
+
+  private findAdjacentSpecial(row: number, col: number): BoardTile | null {
+    const dirs = [
+      [0, 1],
+      [0, -1],
+      [1, 0],
+      [-1, 0],
+    ];
+    for (const [dr, dc] of dirs) {
+      const nb = this.grid[row + dr]?.[col + dc];
+      if (nb && nb.lockType === 'none' && nb.special !== 'none') return nb;
+    }
+    return null;
+  }
+
+  private collectColTiles(col: number): BoardTile[] {
+    const list: BoardTile[] = [];
+    for (let r = 0; r < ROWS; r++) {
+      const t = this.grid[r]?.[col];
+      if (t) list.push(t);
+    }
+    return list;
+  }
+
+  private executeSpecialFusion(a: BoardTile, b: BoardTile): void {
+    this.bumpCombo();
+    const posA = this.cellCenter(a.row, a.col);
+    const pair = [a.special, b.special].sort().join('+');
+    this.flashScreen(0xffffff, 0.58, 45);
+    this.triggerPunchShake(4.2, 125);
+    this.playVoice('voice_worker_chain', true, true);
+
+    // Resign + Any Special: transform all tiles of most common color into laser/bomb & chain detonate!
+    if (a.special === 'resign' || b.special === 'resign') {
+      const otherSpecial: Exclude<SpecialType, 'none'> =
+        a.special === 'resign'
+          ? b.special === 'laser'
+            ? 'laser'
+            : 'bomb'
+          : a.special === 'laser'
+            ? 'laser'
+            : 'bomb';
+      const counts: Record<TileColor, BoardTile[]> = { coffee: [], fish: [], leave: [], redbull: [] };
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const t = this.grid[r]?.[c];
+          if (t && t !== a && t !== b && t.special === 'none' && t.lockType === 'none') {
+            counts[t.color].push(t);
+          }
+        }
+      }
+      const bestColor = ALL_COLORS.reduce((x, y) => (counts[y].length > counts[x].length ? y : x));
+      const transformed: BoardTile[] = [a, b];
+      for (const t of counts[bestColor].slice(0, 6)) {
+        const { row, col, color } = t;
+        t.container.destroy();
+        const nt = this.createTile(row, col, color, otherSpecial);
+        this.grid[row][col] = nt;
+        transformed.push(nt);
+      }
+      this.playSfx('resign', 0.92, 1.0);
+      this.spawnBigBanner('终极合体！全屏技能化连爆！', '#e9d5ff', '#4c1d95', 24);
+      this.executeBlastClear(transformed, a.row, a.col, otherSpecial === 'laser' ? 'laser' : 'bomb', '合体大招！');
+      return;
+    }
+
+    if (pair === 'laser+laser') {
+      // Cross full-screen sweep (row + col)!
+      const set = new Set<BoardTile>([...this.collectRowTiles(a.row), ...this.collectColTiles(a.col), a, b]);
+      this.spawnBigBanner('合体大招！十字激光全屏扫射！', '#7dd3fc', '#0c4a6e', 24);
+      this.executeBlastClear(Array.from(set), a.row, a.col, 'laser', '十字激光！');
+      return;
+    }
+
+    if (pair === 'bomb+bomb') {
+      // 5x5 Super Nuke!
+      const targets = this.collectAreaTiles(a.row, a.col, 2);
+      if (!targets.includes(b)) targets.push(b);
+      this.spawnBigBanner('合体大招！5×5 超级核爆！', '#fde047', '#7f1d1d', 26);
+      this.spawnExplosionBurst(posA.x, posA.y, 1.6);
+      this.executeBlastClear(targets, a.row, a.col, 'bomb', '超级核爆！');
+      return;
+    }
+
+    // Laser + Bomb: 3-Row Wide Blast Sweep!
+    const wide = new Set<BoardTile>([a, b]);
+    for (let r = Math.max(0, a.row - 1); r <= Math.min(ROWS - 1, a.row + 1); r++) {
+      for (const t of this.collectRowTiles(r)) wide.add(t);
+      this.spawnLaserBeam(r);
+    }
+    this.spawnBigBanner('合体大招！三排宽幅爆裂扫射！', '#fef08a', '#1e3a8a', 24);
+    this.executeBlastClear(Array.from(wide), a.row, a.col, 'bomb', '三排爆裂！');
+  }
+
+  private addFeverGauge(color: TileColor, len: number): void {
+    if (this.time.now < this.feverRampageUntil) return;
+    let gain = len * 2.2;
+    if (color === 'coffee') {
+      if (this.stageCfg.id === 1) gain *= 2.0; // Stage 1: coffee double charge!
+      if (this.endlessBuffs.double_espresso > 0) gain *= 1 + 0.8 * this.endlessBuffs.double_espresso;
+    }
+    this.feverGauge = Math.min(100, this.feverGauge + gain);
+    if (this.feverGauge >= 100) {
+      this.feverGauge = 0;
+      this.triggerFeverRampage();
+    }
+  }
+
+  private triggerFeverRampage(): void {
+    this.feverRampageUntil = this.time.now + 6000;
+    this.playSfx('boost', 0.88, 1.05);
+    this.playVoice('voice_worker_fever', true, true);
+    this.flashScreen(0xffffff, 0.5, 45);
+    this.spawnBigBanner('摸鱼暴走 6 秒！免费镀金双技能！', '#fef08a', '#9a3412', 22);
+    this.spawnFreeSpecialOnBoard(Math.random() < 0.5 ? 'laser' : 'bomb');
+    this.spawnFreeSpecialOnBoard(Math.random() < 0.5 ? 'bomb' : 'laser');
+    this.queueWorkerSlideRight(36);
+  }
+
+  private triggerDeskSlamSave(): void {
+    this.deskSlamUsed = true;
+    this.playSfx('resign', 0.9, 1.05);
+    this.playVoice('voice_worker_epic', true, true);
+    this.flashScreen(0xffffff, 0.6, 45);
+    this.triggerPunchShake(4.4, 130);
+    this.spawnBigBanner('绝地拍桌！！滚开！！', '#fecaca', '#7f1d1d', 30);
+
+    // Blast all demands in left half of upper stage away!
+    const wipeX = this.viewW * 0.66;
+    for (const d of this.demands) {
+      if (!d.dying && d.sprite.active && d.sprite.x <= wipeX && d.kind !== 'mega') {
+        this.destroyDemandWithJuice(d);
+      }
+    }
+    this.queueWorkerSlideRight(Math.round(this.viewW * 0.34));
+    this.spawnFreeSpecialOnBoard('resign', '绝地离职信！');
   }
 
   private wiggleTile(tile: BoardTile): void {
@@ -3646,8 +4023,10 @@ export class GameScene extends Phaser.Scene {
 
     const color = group[0].color;
     const tint = TILE_TINTS[color];
+    const laserThreshold = this.endlessBuffs.turbo_charge > 0 ? 4 : 5;
     const spawnSpecial: SpecialType =
-      tier === 4 ? 'resign' : tier === 3 ? 'bomb' : tier === 2 ? 'laser' : 'none';
+      tier === 4 ? 'resign' : tier === 3 ? 'bomb' : len >= laserThreshold ? 'laser' : 'none';
+    this.addFeverGauge(color, len);
 
     let cx = 0;
     let cy = 0;
@@ -4396,6 +4775,7 @@ export class GameScene extends Phaser.Scene {
                     this.onProjectileImpactDemand(
                       fallbackTarget.sprite.x,
                       fallbackTarget.sprite.y,
+                      color,
                       tint,
                       fallbackTarget,
                       tier,
@@ -4410,6 +4790,7 @@ export class GameScene extends Phaser.Scene {
                   this.onProjectileImpactDemand(
                     finalX,
                     finalY,
+                    color,
                     tint,
                     target,
                     tier,
@@ -4526,6 +4907,7 @@ export class GameScene extends Phaser.Scene {
   private onProjectileImpactDemand(
     x: number,
     y: number,
+    attackColor: TileColor,
     tint: number,
     target: DemandBody | null,
     tier: ClearTier,
@@ -4580,27 +4962,72 @@ export class GameScene extends Phaser.Scene {
       this.confettiEmitter.explode(tier >= 3 ? 14 : 7, impactX, impactY);
     }
 
-    // 4-tier kill count & splash radius: Tier 1 (1-2), Tier 2 (3-4), Tier 3 (6-8), Tier 4 (10+)
-    const splashRadius = tier === 4 ? 150 : tier === 3 ? 102 : tier === 2 ? 64 : 34;
-    const maxTargets = tier === 4 ? 12 : tier === 3 ? 7 : tier === 2 ? 4 : 2;
+    // 4-tier kill count & splash radius (+ rectify_office buff + fever rampage boost)
+    const buffSplashMul = 1 + 0.25 * this.endlessBuffs.rectify_office;
+    const isRampage = this.time.now < this.feverRampageUntil;
+    const splashRadius = Math.round((tier === 4 ? 150 : tier === 3 ? 102 : tier === 2 ? 64 : 34) * buffSplashMul);
+    const maxTargets =
+      (tier === 4 ? 12 : tier === 3 ? 7 : tier === 2 ? 4 : 2) +
+      this.endlessBuffs.rectify_office +
+      (isRampage ? 2 : 0);
 
     const hitOne = (d: DemandBody): boolean => {
+      if (d.kind === 'airdrop') {
+        // Stage 1 Iced Americano Airdrop crate!
+        this.playSfx('crate_break', 0.85, 1.12);
+        this.confettiEmitter.explode(22, d.sprite.x, d.sprite.y);
+        this.destroyDemandWithJuice(d);
+        if (this.stageCfg.subGoalKind === 'airdrop') {
+          this.subGoalProgress++;
+        }
+        const maxSafeX = Math.round(this.viewW * 0.58);
+        this.queueWorkerSlideRight(Math.round((maxSafeX - this.loseX) * 0.15) + 18);
+        // Clear a wave of nearby normal files
+        const wave = this.demands.filter((o) => !o.dying && o.sprite.active && o.kind === 'normal').slice(0, 5);
+        for (const o of wave) this.destroyDemandWithJuice(o);
+        this.spawnComicPopup(d.sprite.x, d.sprite.y - 18, '冰美式续命！安全区+15%！', '#fde047');
+        this.emitHud();
+        return true;
+      }
       if (d.kind === 'mega') {
         if (!isHeavy) return false;
         this.playSfx('crate_break', 0.88, 1.0);
         this.triggerHitstop(22);
         this.spawnExplosionBurst(d.sprite.x, d.sprite.y, 1.2);
         this.confettiEmitter.explode(24, d.sprite.x, d.sprite.y);
-        this.spawnComicPopup(d.sprite.x, d.sprite.y - 18, '终版粉碎！', '#fde047');
+        this.spawnComicPopup(d.sprite.x, d.sprite.y - 18, '护盾粉碎！', '#fde047');
         this.destroyDemandWithJuice(d);
+        // Stage 5 P2: When all shield mega-crates shatter -> 4s Broken Weakness (2x crit damage)!
+        if (this.stageCfg.isBoss && this.bossPhase === 2) {
+          const remainShields = this.demands.filter((o) => !o.dying && o.sprite.active && o.kind === 'mega').length;
+          if (remainShields === 0) {
+            this.bossWeakUntil = this.time.now + 4000;
+            this.triggerBossBrokenStance();
+            this.spawnBigBanner('双盾全破！4秒破防 ×2暴击！', '#fde047', '#581c87', 22);
+            this.emitHud();
+          }
+        }
         return true;
       }
       if (d.kind === 'deadline') {
-        this.spawnComicPopup(d.sprite.x, d.sprite.y - 18, '拆弹成功！', '#86efac');
+        const sameColor = Boolean(d.deadlineColor && d.deadlineColor === attackColor);
+        if (this.stageCfg.subGoalKind === 'deadline') {
+          this.subGoalProgress++;
+        }
+        if (sameColor) {
+          // Stage 4 signature counterattack: same-color instant snipe stuns HR 2s & pushes worker safe!
+          this.printerJamUntil = Math.max(this.printerJamUntil, this.time.now + 2000);
+          this.playSfx('powerup', 0.82, 1.16);
+          this.queueWorkerSlideRight(46);
+          this.spawnComicPopup(d.sprite.x, d.sprite.y - 20, '同色秒拆！HR晕眩2秒！', '#fde047');
+        } else {
+          this.spawnComicPopup(d.sprite.x, d.sprite.y - 18, '拆弹成功！', '#86efac');
+        }
         this.destroyDemandWithJuice(d);
+        this.emitHud();
         return true;
       }
-      if (d.kind === 'pancake' && !isHeavy && d.hp > 1) {
+      if (d.kind === 'pancake' && tier < 2 && !isHeavy && d.hp > 1) {
         d.hp--;
         d.sprite.setTintFill(0xffffff);
         d.badge?.setText('残饼×1');
@@ -4641,7 +5068,11 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    const nudge = Math.min(20 + power * 1.8 + tier * 5, 48);
+    const sprintMul = this.stage1SprintTriggered || isRampage ? 1.55 : 1;
+    const nudge = Math.min(
+      (20 + power * 1.8 + tier * 5) * sprintMul + this.endlessBuffs.paid_poop * 8,
+      62
+    );
     this.queueWorkerSlideRight(nudge);
   }
 
@@ -4899,6 +5330,11 @@ export class GameScene extends Phaser.Scene {
     this.refreshBigGroupHighlight();
   }
 
+  private isBossShieldActive(): boolean {
+    if (!this.stageCfg.isBoss || this.bossPhase !== 2) return false;
+    return this.demands.some((d) => !d.dying && d.sprite.active && d.kind === 'mega');
+  }
+
   private advanceProgress(amount: number): void {
     if (this.stageCfg.mode === 'endless') {
       const prev = this.cleared;
@@ -4906,14 +5342,13 @@ export class GameScene extends Phaser.Scene {
       if (prev < 60 && this.cleared >= 60) {
         this.callbacks?.onToast('难度升级！续命红牛加入棋盘！');
       }
-      // Real-time endless high score update + throttled localStorage persistence
       if (this.cleared > this.bestEndless) {
         this.bestEndless = this.cleared;
         this.endlessNewRecordReached = true;
         this.callbacks?.onEndlessRecordUpdate?.(this.bestEndless);
       }
-      // Late-game escalation every 150 cleared demands: boss rotation + locks/bombs + faster spawns
-      const nextTier = Math.floor(this.cleared / 150);
+      // Endless Cycle every 240 cleared: Mon..Fri boss rotation + random prop + Buff 3-Choose-1!
+      const nextTier = Math.floor(this.cleared / 240);
       if (nextTier > this.endlessTier) {
         this.endlessTier = nextTier;
         this.triggerEndlessTierEscalation(nextTier);
@@ -4921,12 +5356,51 @@ export class GameScene extends Phaser.Scene {
       this.emitHud();
       return;
     }
-    this.cleared = Math.min(this.stageCfg.target, this.cleared + amount);
-    if (this.stageCfg.isBoss && !this.bossPhase2 && this.cleared >= this.stageCfg.target * 0.5) {
-      this.enterBossPhase2();
+
+    // Stage 5 BOSS: 650 HP with strict phase-lock gates at 65% (227) & 30% (455) + Shield 70% DR + Weak 2x Crit!
+    if (this.stageCfg.isBoss) {
+      let dmg = amount;
+      if (this.isBossShieldActive()) {
+        dmg = Math.max(1, Math.round(amount * 0.3));
+      } else if (this.time.now < this.bossWeakUntil) {
+        dmg = Math.round(amount * 2);
+      }
+      const p2Gate = Math.round(this.stageCfg.target * 0.35); // 65% HP left -> 228 dmg dealt
+      const p3Gate = Math.round(this.stageCfg.target * 0.7); // 30% HP left -> 455 dmg dealt
+      let next = Math.min(this.stageCfg.target, this.cleared + dmg);
+      if (this.bossPhase === 1 && next >= p2Gate) {
+        this.cleared = p2Gate;
+        this.enterBossPhase2();
+      } else if (this.bossPhase === 2 && next >= p3Gate) {
+        this.cleared = p3Gate;
+        this.enterBossPhase3();
+      } else {
+        this.cleared = next;
+      }
+      this.emitHud();
+      if (this.cleared >= this.stageCfg.target && !this.isEnded) {
+        this.triggerVictory();
+      }
+      return;
     }
+
+    // Stages 1..4 dual-goal check
+    this.cleared = Math.min(this.stageCfg.target, this.cleared + amount);
+    if (
+      this.stageCfg.id === 1 &&
+      !this.stage1SprintTriggered &&
+      this.cleared >= this.stageCfg.target * 0.75 &&
+      this.subGoalProgress >= this.stageCfg.subGoalTarget
+    ) {
+      this.stage1SprintTriggered = true;
+      this.playSfx('boost', 0.85, 1.08);
+      this.spawnBigBanner('18:00 下班冲刺！双倍推力！', '#fef08a', '#92400e', 24);
+    }
+
     this.emitHud();
-    if (this.cleared >= this.stageCfg.target && !this.isEnded) {
+    const subDone =
+      this.stageCfg.subGoalTarget <= 0 || this.subGoalProgress >= this.stageCfg.subGoalTarget;
+    if (this.cleared >= this.stageCfg.target && subDone && !this.isEnded) {
       this.triggerVictory();
     }
   }
@@ -4937,14 +5411,15 @@ export class GameScene extends Phaser.Scene {
       this.boss.setTexture(rot.sprite);
       this.resetBossTransform();
     }
+    this.applyAtmosphereOverlay(rot.atmosphere);
     this.playVfxAnim('vfx_fire_ring_6x5', this.bossBaseX, this.bossBaseY - this.boss.displayHeight * 0.5, {
       displaySize: 165,
       tint: 0xf97316,
-      depth: 46,
+      depth: 34,
     });
     this.playSfx('alarm', 0.52, 1.25);
     this.playVoice(rot.voice, false);
-    this.spawnBigBanner(`加班强度 Lv.${tier + 1} · ${rot.title}登场！`, '#fde047', '#7f1d1d', 20);
+    this.spawnBigBanner(`${rot.day} · ${rot.title}登场！`, '#fde047', '#7f1d1d', 20);
     this.spawnSpeechBubble(
       this.bossBaseX,
       this.bossBaseY - this.boss.displayHeight - 10,
@@ -4952,9 +5427,50 @@ export class GameScene extends Phaser.Scene {
       'angry',
       'boss'
     );
-    // Mix unread locks / BSOD ice locks / deadline bombs as intensity rises
-    const lockKind: Exclude<LockType, 'none'> = tier % 2 === 1 ? 'unread' : 'ice';
-    this.lockRandomBoardCells(lockKind, Math.min(3, 1 + Math.floor(tier / 2)));
+
+    // Random +1 prop grant on every endless cycle!
+    const roll = Phaser.Math.Between(0, 2);
+    let propName = '一键撤回 +1';
+    if (roll === 0) {
+      this.bombCount++;
+      propName = '一键撤回 +1';
+    } else if (roll === 1) {
+      this.shuffleCount++;
+      propName = '换个工位 +1';
+    } else {
+      this.freezeCount++;
+      propName = '请假半天 +1';
+    }
+    this.emitHud();
+
+    // Pause game & open glass Buff 3-Choose-1 modal
+    const choices = Phaser.Utils.Array.Shuffle([...ENDLESS_BUFF_POOL]).slice(0, 3);
+    if (this.callbacks?.onEndlessBuffPrompt) {
+      this.buffModalPaused = true;
+      this.pauseStartMs = this.time.now;
+      this.matter.world.pause();
+      this.callbacks.onEndlessBuffPrompt(`${rot.day}周目 · ${rot.title}`, propName, choices);
+    }
+  }
+
+  public applyEndlessBuff(id: EndlessBuffId): void {
+    this.endlessBuffs[id] = (this.endlessBuffs[id] || 0) + 1;
+    if (id === 'anti_roll_rebound') {
+      this.deskSlamUsed = false;
+    }
+    if (this.buffModalPaused) {
+      this.buffModalPaused = false;
+      if (!this.isPaused && !this.settingsPaused) {
+        this.pausedAccumMs += this.time.now - this.pauseStartMs;
+        this.lastInputMs = this.time.now;
+        this.matter.world.resume();
+      }
+    }
+    const meta = ENDLESS_BUFF_POOL.find((b) => b.id === id);
+    if (meta) {
+      this.callbacks?.onToast(`已获得 Buff：${meta.name}！`);
+    }
+    this.emitHud();
   }
 
   private getElapsedSec(): number {
@@ -5130,20 +5646,38 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // 2. Stage 2 Ding (every 6s), Stage 3 BSOD (every 8s + 3.5s rush), Endless periodic events
+    // 2. Stage 1 Airdrop, Stage 2 Ding (7s, accelerated if cleared full), Stage 3 BSOD (9s), Endless cycle signature events
     const isFrozen = time < this.freezeEndTime;
+    if (this.stageCfg.id === 1 && !isFrozen && this.nextAirdropTime > 0 && time >= this.nextAirdropTime) {
+      const needMore = this.subGoalProgress < this.stageCfg.subGoalTarget;
+      const hasAirdrop = this.demands.some((d) => !d.dying && d.sprite.active && d.kind === 'airdrop');
+      if (needMore && !hasAirdrop) {
+        this.spawnStage1Airdrop();
+      }
+      this.nextAirdropTime = time + (this.cleared >= this.stageCfg.target ? 4500 : 12000);
+    }
     if (this.stageCfg.id === 2 && !isFrozen && this.nextDingEventTime > 0 && time >= this.nextDingEventTime) {
-      this.nextDingEventTime = time + 6000;
+      const hurry = this.cleared >= this.stageCfg.target && this.subGoalProgress < this.stageCfg.subGoalTarget;
+      this.nextDingEventTime = time + (hurry ? 3800 : 7000);
       this.triggerDingHarassment();
     }
     if (this.stageCfg.id === 3 && !isFrozen && this.nextBsodEventTime > 0 && time >= this.nextBsodEventTime) {
-      this.nextBsodEventTime = time + 8000;
+      const hurry = this.cleared >= this.stageCfg.target && this.subGoalProgress < this.stageCfg.subGoalTarget;
+      this.nextBsodEventTime = time + (hurry ? 4500 : 9000);
       this.triggerBsodGlitchEvent();
     }
-    if (this.stageCfg.mode === 'endless' && !isFrozen && this.endlessTier >= 1 && this.nextEndlessEventTime > 0 && time >= this.nextEndlessEventTime) {
-      this.nextEndlessEventTime = time + Math.max(11000, 18000 - this.endlessTier * 1500);
-      const lockKind: Exclude<LockType, 'none'> = Math.random() < 0.5 ? 'unread' : 'ice';
-      this.lockRandomBoardCells(lockKind, 1);
+    if (this.stageCfg.mode === 'endless' && !isFrozen && this.nextEndlessEventTime > 0 && time >= this.nextEndlessEventTime) {
+      const dayIdx = this.endlessTier % 5;
+      this.nextEndlessEventTime = time + Math.max(9500, 15000 - this.endlessTier * 1000);
+      if (dayIdx === 0) this.lockRandomBoardCells('unread', 2);
+      else if (dayIdx === 1) this.lockRandomBoardCells('ice', 2);
+      else if (dayIdx === 2) {
+        this.createDemandBody(this.printer.x + 20, this.mezzY - 12, 32, 'obs_bomb_deadline', 'deadline', 3.5, -1.6, false);
+      } else if (dayIdx === 3) {
+        this.createDemandBody(Math.min(this.viewW - 28, this.mezzW + 34), this.mezzY + 24, 38, 'obs_mega_crate', 'mega', -0.4, 0.5, true);
+      } else {
+        this.lockRandomBoardCells(Math.random() < 0.5 ? 'unread' : 'ice', 2);
+      }
     }
     if (this.rushActive && time >= this.rushEndTime) {
       this.rushActive = false;
@@ -5160,15 +5694,19 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // 3. Stage 5 BOSS active skills every 6.5s (alternating Chain Lock 4 cells / Hammer Slam)
+    // 3. Stage 5 BOSS active skills every 7s + P3 Rage Bomb every 8s!
     if (this.stageCfg.isBoss && !isFrozen && this.nextBossSkillTime > 0 && time >= this.nextBossSkillTime) {
-      this.nextBossSkillTime = time + 6500;
+      this.nextBossSkillTime = time + 7000;
       this.bossSkillToggle = !this.bossSkillToggle;
       if (this.bossSkillToggle) {
         this.triggerBossChainSkill();
       } else {
         this.triggerBossHammerSkill();
       }
+    }
+    if (this.stageCfg.isBoss && this.bossPhase === 3 && this.nextRageBombTime > 0 && time >= this.nextRageBombTime) {
+      this.nextRageBombTime = time + 8000;
+      this.spawnFreeSpecialOnBoard('bomb', '怒气炸弹补给！');
     }
 
     // 4. Stage 4 / Endless 5s Deadline Bomb countdown ticks
@@ -5181,7 +5719,8 @@ export class GameScene extends Phaser.Scene {
           this.detonateDeadlineBomb(d);
         } else if (d.lastTickSec !== sec) {
           d.lastTickSec = sec;
-          d.badge?.setText(`${sec}s`);
+          const prefix = d.deadlineColor ? COLOR_LABELS[d.deadlineColor] : '';
+          d.badge?.setText(`${prefix}${sec}s`);
           this.playSfx('tick', 0.68, 1.0 + (5 - sec) * 0.08);
           d.sprite.setTintFill(0xfca5a5);
           this.time.delayedCall(75, () => {
@@ -5236,10 +5775,11 @@ export class GameScene extends Phaser.Scene {
 
       if (!isFrozen && d.sprite.y > this.mezzY + 20 && d.sprite.x > wx + 14) {
         const pushBonus = this.stageCfg.mode === 'endless' ? this.endlessTier * 0.000018 : 0;
+        const resistMul = Math.pow(0.82, this.endlessBuffs.read_no_reply);
         this.matter.body.applyForce(
           body,
           { x: d.sprite.x, y: d.sprite.y },
-          { x: -(this.stageCfg.pushForce + pushBonus), y: 0 }
+          { x: -(this.stageCfg.pushForce + pushBonus) * resistMul, y: 0 }
         );
       }
     }
@@ -5274,6 +5814,10 @@ export class GameScene extends Phaser.Scene {
     this.dangerLevel = Phaser.Math.Clamp((dangerStart - curWx) / (dangerStart - this.loseX), 0, 1);
 
     const nearDeath = safeRatio < 0.25;
+    // Engine 3: Once-per-stage Desperate Desk Slam Save when pushed to last 15%!
+    if (safeRatio < 0.15 && !this.deskSlamUsed && !this.isEnded) {
+      this.triggerDeskSlamSave();
+    }
     this.dangerVignetteG.clear();
     if (nearDeath) {
       const intensity = Phaser.Math.Clamp((0.25 - safeRatio) / 0.25, 0.25, 1);
@@ -5443,7 +5987,8 @@ export class GameScene extends Phaser.Scene {
 
   private updateFeverBorder(time: number): void {
     this.feverBorderG.clear();
-    if (!this.isStarted || this.isEnded || this.onHome || this.combo < 10) return;
+    const isRampage = time < this.feverRampageUntil;
+    if (!this.isStarted || this.isEnded || this.onHome || (this.combo < 10 && !isRampage)) return;
 
     const isSuperFever = this.combo >= 50;
     const primary = isSuperFever ? 0xc084fc : 0xf97316;
@@ -5753,11 +6298,52 @@ export class GameScene extends Phaser.Scene {
   }
 
   private emitHud(): void {
+    let clockLabel = '18:00';
+    let clockPhase: 1 | 2 | 3 = 1;
+    let subGoalLabel = '';
+    let subGoalDone = true;
+
+    if (this.stageCfg.mode === 'endless') {
+      const rot = ENDLESS_BOSS_ROTATION[this.endlessTier % ENDLESS_BOSS_ROTATION.length];
+      clockLabel = rot.day;
+      clockPhase = this.endlessTier >= 3 ? 3 : this.endlessTier >= 1 ? 2 : 1;
+      subGoalLabel = `${rot.title}`;
+    } else {
+      const pct = this.cleared / Math.max(1, this.stageCfg.target);
+      if (pct >= 0.7) {
+        clockLabel = '21:00';
+        clockPhase = 3;
+      } else if (pct >= 0.35) {
+        clockLabel = '19:30';
+        clockPhase = 2;
+      }
+      if (this.stageCfg.subGoalKind === 'airdrop') {
+        subGoalDone = this.subGoalProgress >= this.stageCfg.subGoalTarget;
+        subGoalLabel = `空投 ${Math.min(this.subGoalProgress, this.stageCfg.subGoalTarget)}/${this.stageCfg.subGoalTarget}`;
+      } else if (this.stageCfg.subGoalKind === 'unread') {
+        subGoalDone = this.subGoalProgress >= this.stageCfg.subGoalTarget;
+        subGoalLabel = `红点 ${Math.min(this.subGoalProgress, this.stageCfg.subGoalTarget)}/${this.stageCfg.subGoalTarget}`;
+      } else if (this.stageCfg.subGoalKind === 'ice') {
+        subGoalDone = this.subGoalProgress >= this.stageCfg.subGoalTarget;
+        subGoalLabel = `蓝屏冰 ${Math.min(this.subGoalProgress, this.stageCfg.subGoalTarget)}/${this.stageCfg.subGoalTarget}`;
+      } else if (this.stageCfg.subGoalKind === 'deadline') {
+        subGoalDone = this.subGoalProgress >= this.stageCfg.subGoalTarget;
+        subGoalLabel = `死线 ${Math.min(this.subGoalProgress, this.stageCfg.subGoalTarget)}/${this.stageCfg.subGoalTarget}`;
+      }
+    }
+
     this.callbacks?.onHudUpdate({
       stageId: this.stageCfg.id,
       mode: this.stageCfg.mode,
       stageTitle: this.stageCfg.shortTitle,
+      clockLabel,
+      clockPhase,
+      subGoalLabel,
+      subGoalDone,
       isBoss: this.stageCfg.isBoss,
+      bossPhase: this.bossPhase,
+      bossShieldActive: this.isBossShieldActive(),
+      bossWeakActive: this.time.now < this.bossWeakUntil,
       cleared: this.cleared,
       target: this.stageCfg.target,
       bestEndless: this.bestEndless,
@@ -5970,7 +6556,16 @@ export class GameScene extends Phaser.Scene {
           voiceCount: Object.keys(AUDIO_ASSETS).filter((k) => k.startsWith('voice_')).length,
           audioAllLoaded: Object.keys(AUDIO_ASSETS).every((k) => this.cache.audio.exists(k)),
           audioTotalCount: Object.keys(AUDIO_ASSETS).length,
+          bossPhase: this.bossPhase,
           bossPhase2: this.bossPhase2,
+          bossShieldActive: this.isBossShieldActive(),
+          bossWeakActive: this.time.now < this.bossWeakUntil,
+          subGoalProgress: this.subGoalProgress,
+          subGoalTarget: this.stageCfg.subGoalTarget,
+          feverGauge: Math.round(this.feverGauge),
+          feverRampageActive: this.time.now < this.feverRampageUntil,
+          deskSlamUsed: this.deskSlamUsed,
+          buffModalPaused: this.buffModalPaused,
           bossBaseX: Math.round(this.bossBaseX),
           bossX: Math.round(this.boss.x),
           boardLayerPos: { x: Number(this.boardLayer.x.toFixed(2)), y: Number(this.boardLayer.y.toFixed(2)) },
@@ -6083,6 +6678,16 @@ export class GameScene extends Phaser.Scene {
         return this.bigGroupTiles.length;
       },
       triggerPunchShake: (px = 4.0) => this.triggerPunchShake(px, 120),
+      triggerComboFusionDemo: (kind: 'laser+laser' | 'bomb+bomb' | 'laser+bomb' | 'resign+bomb') => {
+        const [s1, s2] = kind.split('+') as [SpecialType, SpecialType];
+        this.grid[4][4]?.container.destroy();
+        this.grid[4][5]?.container.destroy();
+        this.grid[4][4] = this.createTile(4, 4, 'coffee', s1);
+        this.grid[4][5] = this.createTile(4, 5, 'fish', s2);
+        this.handleCellTap(4, 4);
+      },
+      triggerFeverDemo: () => this.triggerFeverRampage(),
+      triggerDeskSlamDemo: () => this.triggerDeskSlamSave(),
       spawnDemoSpecials: () => {
         const specs: SpecialType[] = ['laser', 'bomb', 'resign'];
         specs.forEach((sp, i) => {
